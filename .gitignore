@@ -13,3 +13,4 @@ venv/
 .archify/*.json
 web/*.finalize*.json
 web/*.browser-check.json
+bin/*.exe
