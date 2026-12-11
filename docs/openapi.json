@@ -1,0 +1,266 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "龙溪河洪峰流量数字孪生系统 API",
+    "description": "重庆龙溪河（F4B00000000L）数据—模型—服务接口",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "服务健康检查",
+        "operationId": "health_check_api_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rivers": {
+      "get": {
+        "summary": "获取河流列表与最新洪峰预报",
+        "operationId": "list_rivers_api_rivers_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rivers/{river_id}/history": {
+      "get": {
+        "summary": "查询指定河流历史洪峰与重庆水文实测",
+        "operationId": "get_river_history_api_rivers__river_id__history_get",
+        "parameters": [
+          {
+            "name": "river_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "River Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/peakflow": {
+      "post": {
+        "summary": "触发洪峰流量实时/情景计算并入库",
+        "operationId": "trigger_peakflow_api_peakflow_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeakFlowRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "PeakFlowRequest": {
+        "properties": {
+          "river_id": {
+            "type": "string",
+            "title": "River Id",
+            "description": "河流编码（龙溪河：F4B00000000L）",
+            "default": "F4B00000000L"
+          },
+          "scenario_name": {
+            "type": "string",
+            "title": "Scenario Name",
+            "description": "情景：msn_72h_realtime / design_storm_100mm / extreme_storm_180mm",
+            "default": "msn_72h_realtime"
+          },
+          "rainfall_mm": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rainfall Mm",
+            "description": "可选：自定义逐小时降雨 (mm)"
+          },
+          "timestamps": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timestamps",
+            "description": "可选：时间戳列表"
+          },
+          "cn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cn",
+            "description": "可选：覆盖 CN 值 (0, 100]"
+          },
+          "lag_k_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lag K Hours",
+            "description": "可选：覆盖单级滞时 K (>0)"
+          },
+          "baseflow_m3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseflow M3S",
+            "description": "可选：覆盖基流 (>=0)"
+          }
+        },
+        "type": "object",
+        "title": "PeakFlowRequest"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  }
+}

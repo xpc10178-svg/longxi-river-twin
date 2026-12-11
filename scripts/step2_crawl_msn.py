@@ -80,6 +80,7 @@ def main():
         hourly = fetch_72h(pt["lat"], pt["lon"], hours=72)
         for idx, h in enumerate(hourly, start=1):
             rain = max(0.0, float(h.get("rainAmount", 0.0) or 0.0))
+            precip_prob = min(100.0, max(0.0, float(h.get("precip", 0.0) or 0.0)))
             temp = float(h.get("temp", 0.0) or 0.0)
             rh = min(100.0, max(0.0, float(h.get("rh", 0.0) or 0.0)))
             wind = max(0.0, float(h.get("windSpd", 0.0) or 0.0))
@@ -96,6 +97,7 @@ def main():
                 "forecast_time": ftime,
                 "lead_hour": idx,
                 "rain_mm": round(rain, 3),
+                "precip_prob_pct": round(precip_prob, 1),
                 "temp_c": round(temp, 2),
                 "humidity_pct": round(rh, 1),
                 "wind_spd_kmh": round(wind, 2),

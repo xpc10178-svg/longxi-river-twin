@@ -105,13 +105,18 @@ def main():
         obs_rows,
     )
 
+    # 兼容已有库平滑补充 precip_prob_pct 字段
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(weather_forecasts)").fetchall()]
+    if "precip_prob_pct" not in cols:
+        conn.execute("ALTER TABLE weather_forecasts ADD COLUMN precip_prob_pct REAL DEFAULT 0")
+
     # 4. 写入 weather_forecasts
     with open(MSN_CSV, "r", encoding="utf-8-sig") as f:
         wf_rows = [
             (
                 r["river_id"], r["station_id"], r["fetch_time"], r["forecast_time"],
-                int(r["lead_hour"]), float(r["rain_mm"]), float(r["temp_c"]),
-                float(r["humidity_pct"]), float(r["wind_spd_kmh"]), r["weather_desc"],
+                int(r["lead_hour"]), float(r["rain_mm"]), float(r.get("precip_prob_pct", 0) or 0),
+                float(r["temp_c"]), float(r["humidity_pct"]), float(r["wind_spd_kmh"]), r["weather_desc"],
             )
             for r in csv.DictReader(f)
         ]
@@ -119,10 +124,11 @@ def main():
         """
         INSERT INTO weather_forecasts (
             river_id, station_id, fetch_time, forecast_time, lead_hour,
-            rain_mm, temp_c, humidity_pct, wind_spd_kmh, weather_desc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            rain_mm, precip_prob_pct, temp_c, humidity_pct, wind_spd_kmh, weather_desc
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(station_id, forecast_time) DO UPDATE SET
             rain_mm = excluded.rain_mm,
+            precip_prob_pct = excluded.precip_prob_pct,
             temp_c  = excluded.temp_c,
             humidity_pct = excluded.humidity_pct
         """,
