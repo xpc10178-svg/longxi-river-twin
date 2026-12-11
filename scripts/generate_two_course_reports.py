@@ -6,9 +6,11 @@
 输出位置：桌面 + 项目 docs/ 目录
 """
 
+import io
 import os
 import shutil
 
+from PIL import Image as PILImage
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -207,12 +209,16 @@ def add_figure(doc: Document, filename: str, caption: str, width_cm: float = 14.
     if not os.path.exists(fpath):
         add_para(doc, f"（图缺失：{filename}）")
         return
+    buf = io.BytesIO()
+    with PILImage.open(fpath) as im:
+        im.convert("RGB").save(buf, format="PNG")
+    buf.seek(0)
     p_img = doc.add_paragraph()
     p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_img.paragraph_format.space_before = Pt(6)
     p_img.paragraph_format.space_after = Pt(2)
     p_img.paragraph_format.keep_with_next = True
-    p_img.add_run().add_picture(fpath, width=Cm(width_cm))
+    p_img.add_run().add_picture(buf, width=Cm(width_cm))
 
     p_cap = doc.add_paragraph()
     p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
