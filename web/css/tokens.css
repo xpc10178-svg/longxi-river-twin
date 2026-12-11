@@ -1,0 +1,78 @@
+/* hallmark v2.0.0 | theme: vantage (dealt 2/3, terrain/steel) | genre: modern-minimal | signature: terrain-sweep + river-flight */
+/* critique: vantage dark observatory ground + UI/UX Pro Max hydrological teal light mode, all spacing on strict 4px token scale */
+
+:root {
+  --color-paper: oklch(13.5% 0.012 235);
+  --color-paper-2: oklch(17% 0.014 235);
+  --color-paper-3: oklch(21% 0.016 235);
+  --color-ink: oklch(95% 0.006 230);
+  --color-ink-2: oklch(82% 0.012 230);
+  --color-muted: oklch(66% 0.016 230);
+  --color-rule: oklch(27% 0.014 235);
+  --color-rule-2: oklch(36% 0.016 235);
+  --color-accent: oklch(89% 0.19 126);
+  --color-accent-hi: oklch(93% 0.17 126);
+  --color-accent-ink: oklch(19% 0.04 126);
+  --color-focus: oklch(89% 0.19 126);
+  --point-lo: oklch(42% 0.04 245);
+  --point-mid: oklch(70% 0.04 232);
+  --point-hi: oklch(96% 0.02 215);
+
+  --flood-low: oklch(77% 0.14 228);
+  --flood-mid: oklch(54% 0.21 262);
+  --flood-high: oklch(63% 0.22 25);
+  --status-online: oklch(82% 0.18 142);
+  --status-offline: oklch(71% 0.18 22);
+  --station-amber: oklch(77% 0.17 75);
+  --watershed-stroke: oklch(80% 0.13 202);
+
+  --font-display: "Geologica", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Geologica", "Fira Sans", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  --tracking-display: -0.03em;
+  --display-weight: 300;
+
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-3: 12px;
+  --space-md: 16px;
+  --space-5: 20px;
+  --space-lg: 24px;
+  --space-xl: 36px;
+  --space-2xl: 56px;
+  --container-max: 1380px;
+  --radius-card: 4px;
+  --radius-pill: 999px;
+  --rule-hair: 1px;
+  --tick: 12px;
+  --dur-short: 180ms;
+  --dur-med: 320ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --backdrop-scrim: oklch(10% 0.015 235 / 0.72);
+  --overlay-panel: oklch(15% 0.014 235 / 0.94);
+}
+
+[data-theme="light"] {
+  --color-paper: oklch(97% 0.006 195);
+  --color-paper-2: oklch(99.5% 0.002 195);
+  --color-paper-3: oklch(93% 0.01 195);
+  --color-ink: oklch(21% 0.02 225);
+  --color-ink-2: oklch(37% 0.02 225);
+  --color-muted: oklch(50% 0.02 220);
+  --color-rule: oklch(86% 0.012 200);
+  --color-rule-2: oklch(68% 0.018 210);
+  --color-accent: oklch(49% 0.1 182);
+  --color-accent-hi: oklch(54% 0.11 182);
+  --color-accent-ink: oklch(99% 0.003 195);
+  --color-focus: oklch(49% 0.1 182);
+  --point-lo: oklch(65% 0.02 220);
+  --point-mid: oklch(49% 0.1 182);
+  --point-hi: oklch(21% 0.02 225);
+  --flood-low: oklch(60% 0.15 232);
+  --flood-mid: oklch(46% 0.2 264);
+  --flood-high: oklch(56% 0.22 26);
+  --status-online: oklch(52% 0.15 148);
+  --status-offline: oklch(56% 0.22 26);
+  --watershed-stroke: oklch(49% 0.1 182);
+  --backdrop-scrim: oklch(21% 0.02 225 / 0.45);
+  --overlay-panel: oklch(99% 0.004 195 / 0.95);
+}

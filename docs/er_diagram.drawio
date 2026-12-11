@@ -1,0 +1,31 @@
+<mxfile host="app.diagrams.net" modified="2026-12-11T07:45:00.000Z" agent="Antigravity" version="24.7.0">
+  <diagram id="longxi-er-handson" name="龙溪河数字孪生五表ER图">
+    <mxGraphModel dx="1280" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="t_river" value="river_reaches (河流与流域基础表)&#xa;────────────────────&#xa;PK  river_id (TEXT)&#xa;    river_name (TEXT)&#xa;    river_seq (INTEGER)&#xa;    river_system (TEXT)&#xa;    river_length_km (215.56)&#xa;    basin_area_km2 (3447.58)&#xa;    mean_elev_m (452.47)&#xa;    channel_slope (0.002009)&#xa;    cn_value (70.01)&#xa;    baseflow_m3s (48.3)&#xa;    geom_wkt (TEXT)" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="430" y="40" width="260" height="215" as="geometry"/>
+        </mxCell>
+        <mxCell id="t_station" value="stations (监测与预报站点表)&#xa;────────────────────&#xa;PK  station_id (TEXT)&#xa;FK  river_id (TEXT)&#xa;    station_name (TEXT)&#xa;    longitude (REAL)&#xa;    latitude (REAL)&#xa;    elevation_m (REAL)&#xa;    station_type (TEXT)&#xa;    district (TEXT)&#xa;    warning_level_m (REAL)&#xa;    guarantee_level_m (REAL)" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="60" y="330" width="240" height="200" as="geometry"/>
+        </mxCell>
+        <mxCell id="t_obs" value="flow_observations (重庆水文实测表)&#xa;────────────────────&#xa;PK  obs_id (INTEGER)&#xa;FK  station_id (TEXT)&#xa;FK  river_id (TEXT)&#xa;    obs_time (TEXT)&#xa;    water_level_m (REAL)&#xa;    flow_m3s (REAL)&#xa;    water_trend (TEXT)&#xa;    over_warning_m (REAL)&#xa;    data_source (TEXT)" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="340" y="350" width="235" height="185" as="geometry"/>
+        </mxCell>
+        <mxCell id="t_wf" value="weather_forecasts (MSN 72h预报)&#xa;────────────────────&#xa;PK  forecast_id (INTEGER)&#xa;FK  river_id (TEXT)&#xa;FK  station_id (TEXT)&#xa;    fetch_time (TEXT)&#xa;    forecast_time (TEXT)&#xa;    lead_hour (INTEGER 1..72)&#xa;    rain_mm (REAL)&#xa;    temp_c (REAL)&#xa;    humidity_pct (REAL)&#xa;    wind_spd_kmh (REAL)" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="615" y="350" width="235" height="200" as="geometry"/>
+        </mxCell>
+        <mxCell id="t_runs" value="forecast_runs (洪峰孪生计算表)&#xa;────────────────────&#xa;PK  run_id (INTEGER)&#xa;FK  river_id (TEXT)&#xa;    run_time (TEXT)&#xa;    peak_flow (REAL)&#xa;    peak_time (TEXT)&#xa;    ci_lower (REAL)&#xa;    ci_upper (REAL)&#xa;    cn_used (REAL)&#xa;    lag_k_hours (REAL)&#xa;    total_rain_mm (REAL)&#xa;    model_version (TEXT)&#xa;    hydrograph_json (TEXT)" style="rounded=1;whiteSpace=wrap;html=1;align=left;verticalAlign=top;spacingLeft=8;spacingTop=6;fillColor=#f8cecc;strokeColor=#b85450;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="885" y="330" width="235" height="225" as="geometry"/>
+        </mxCell>
+        <mxCell id="e1" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;endArrow=ERmany;startArrow=ERone;html=1;" edge="1" parent="1" source="t_river" target="t_station"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;endArrow=ERmany;startArrow=ERone;html=1;" edge="1" parent="1" source="t_river" target="t_obs"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;endArrow=ERmany;startArrow=ERone;html=1;" edge="1" parent="1" source="t_river" target="t_wf"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;endArrow=ERmany;startArrow=ERone;html=1;" edge="1" parent="1" source="t_river" target="t_runs"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;endArrow=ERmany;startArrow=ERone;html=1;" edge="1" parent="1" source="t_station" target="t_obs"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" value="1 : N" style="edgeStyle=orthogonalEdgeStyle;endArrow=ERmany;startArrow=ERone;html=1;" edge="1" parent="1" source="t_station" target="t_wf"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

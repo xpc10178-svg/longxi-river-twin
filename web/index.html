@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>龙溪河洪峰流量数字孪生观测台</title>
+  <meta name="description" content="重庆龙溪河洪峰流量数字孪生系统，融合30米地形、MSN 72小时预报与重庆水文实测数据，提供河道飞行巡航与实时洪峰推演。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@300;400;500;600&family=Geologica:wght,CRSV,SHRP@200..500,0,0..100&display=swap" rel="stylesheet" />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <!-- 顶部导航栏 -->
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M3 16c3-4 6-4 9 0s6 4 9 0" />
+          <path d="M3 10c3-4 6-4 9 0s6 4 9 0" opacity="0.55" />
+          <circle cx="18" cy="6" r="2" fill="currentColor" stroke="none" />
+        </svg>
+        <span>龙溪河数字孪生观测台</span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a class="nav-link" href="#flight-section">流域飞行巡航</a>
+        <a class="nav-link" href="#workbench">洪峰孪生工作台</a>
+        <a class="nav-link" href="architecture.html" target="_blank" rel="noopener">交互架构图 (Archify)</a>
+        <a class="nav-link" href="/docs" target="_blank" rel="noopener">API 文档</a>
+      </nav>
+
+      <div class="nav-actions">
+        <div id="statusPill" class="status-pill" role="status" aria-live="polite">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="8" />
+          </svg>
+          <span id="statusText">检测服务状态</span>
+        </div>
+        <button id="btnThemeToggle" class="icon-btn" type="button" aria-label="切换日夜主题">
+          <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+          </svg>
+          <span id="themeLabel">浅色制图</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 后端离线非阻塞提示条（绝不白屏） -->
+  <div id="offlineStrip" class="offline-strip" role="alert">
+    <div class="container offline-strip-inner">
+      <div>
+        后端服务当前离线，已自动切换本地流域快照浏览模式。如需实时计算与查库，请在项目终端执行：
+        <code>uvicorn api.app:app --host 127.0.0.1 --port 8088</code>
+      </div>
+      <button id="btnRetryApi" class="btn-sm" type="button">重新连接</button>
+    </div>
+  </div>
+
+  <!-- 第一屏 Hero：Hallmark Vantage 极简标题 + 龙溪河三维地形点云扫掠舞台 -->
+  <section id="top" class="hero">
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <h1 class="hero-title">重庆龙溪河洪峰流量数字孪生系统</h1>
+        <p class="hero-lead">
+          融合 30 米地形、MSN 未来 72 小时预报与重庆水文实测水情，对长江左岸一级支流龙溪河开展逐小时产汇流演进与参数不确定性评估。
+        </p>
+
+        <div class="hero-metrics">
+          <div class="metric-cell">
+            <span class="metric-val num">3447.58<span class="unit">km²</span></span>
+            <span class="metric-lbl">SAGA 提取流域面积 (+6.14%)</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-val num">70.01<span class="unit">CN</span></span>
+            <span class="metric-lbl">面积加权径流曲线数</span>
+          </div>
+          <div class="metric-cell">
+            <span class="metric-val num">1.61<span class="unit">%</span></span>
+            <span class="metric-lbl">和林站实测洪峰率定误差</span>
+          </div>
+        </div>
+
+        <div class="hero-cta-row">
+          <a class="btn-primary" href="#workbench">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M5 12h14M13 5l7 7-7 7" />
+            </svg>
+            <span>进入洪峰孪生工作台</span>
+          </a>
+          <a class="btn-line" href="#flight-section">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <polygon points="3 11 22 2 13 21 11 13 3 11" />
+            </svg>
+            <span>开始流域飞行巡航</span>
+          </a>
+          <a class="btn-line" href="architecture.html" target="_blank" rel="noopener">
+            <span>查看 Archify 架构图</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="hero-stage ticks" aria-label="龙溪河三维流域高程点云实时扫掠图">
+        <canvas id="terrainCanvas"></canvas>
+        <div class="stage-callout">
+          <span>激光地形扫掠</span>
+          <strong>F4B00000000L</strong>
+          <span>源头 651 m 至入江口 142 m</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 第二屏：Scroll World 灵感改编 —— 滚动驱动龙溪河流域 GIS 飞行巡航 -->
+  <section id="flight-section" class="flight-section">
+    <div class="container">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">沿河道飞行巡航：从梁平源头到长寿入江口</h2>
+          <p class="section-desc">
+            向下滚动或点击左侧关键断面卡片，地图镜头将沿 215.56 km 龙溪河主干流平滑飞行，依次定位上、中、下游真实监测节点。
+          </p>
+        </div>
+        <a class="btn-sm" href="#workbench">跳过巡航，直达控制台</a>
+      </div>
+
+      <div class="flight-layout">
+        <div class="flight-beats" id="flightBeats">
+          <article class="beat-item is-active" data-beat="0" tabindex="0">
+            <div class="beat-top">
+              <span class="beat-step">航段 01 / 梁平上游</span>
+              <span class="num">428 m</span>
+            </div>
+            <h3 class="beat-title">和林水文站：模型率定基准断面</h3>
+            <p class="beat-body">
+              位于龙溪河上游梁平段，记录了 12 月 9 日完整单峰涨落过程。以此断面校准纳什线性水库汇流滞时，洪峰相对误差低至 1.61%。
+            </p>
+            <div class="beat-stat">
+              <span>实测洪峰 / 警戒水位</span>
+              <strong class="num">13.70 m³/s / 432.00 m</strong>
+            </div>
+          </article>
+
+          <article class="beat-item" data-beat="1" tabindex="0">
+            <div class="beat-top">
+              <span class="beat-step">航段 02 / 垫江中游</span>
+              <span class="num">410 m</span>
+            </div>
+            <h3 class="beat-title">普顺仁合与新桥：核心产流腹地</h3>
+            <p class="beat-body">
+              垫江县境内集水面积达 1495 km²，林地与耕地交错于壤土及粘壤土之上，面积加权 SCS-CN 达 70.01，决定汛期净雨响应速度。
+            </p>
+            <div class="beat-stat">
+              <span>普顺仁合实时水位 / 警戒水位</span>
+              <strong class="num">409.58 m / 411.93 m</strong>
+            </div>
+          </article>
+
+          <article class="beat-item" data-beat="2" tabindex="0">
+            <div class="beat-top">
+              <span class="beat-step">航段 03 / 长寿下游</span>
+              <span class="num">216 m</span>
+            </div>
+            <h3 class="beat-title">狮子滩水库与但渡控制站</h3>
+            <p class="beat-body">
+              中下游经 10.27 亿 m³ 狮子滩水库调蓄后汇入但渡控制站，当前实测基流稳定在 48.3 m³/s，为下游防洪预警提供直接底水边界。
+            </p>
+            <div class="beat-stat">
+              <span>但渡实测流量 / 近期峰值</span>
+              <strong class="num">48.3 m³/s / 58.5 m³/s</strong>
+            </div>
+          </article>
+
+          <article class="beat-item" data-beat="3" tabindex="0">
+            <div class="beat-top">
+              <span class="beat-step">航段 04 / 全流域总览</span>
+              <span class="num">142 m</span>
+            </div>
+            <h3 class="beat-title">长寿入江口：全流域洪峰孪生出口</h3>
+            <p class="beat-body">
+              镜头拉升至 3447.58 km² 全流域视角，实时接入 MSN 未来 72 小时逐小时面雨量，在下方工作台动态推演洪峰流量与置信区间。
+            </p>
+            <div class="beat-stat">
+              <span>主干流总落差 / 加权比降</span>
+              <strong class="num">509.0 m / 2.009 ‰</strong>
+            </div>
+          </article>
+        </div>
+
+        <div class="flight-map-sticky ticks">
+          <div id="flightMap"></div>
+          <div id="flightHud" class="flight-hud">当前聚焦：和林水文站（梁平上游，海拔 428 m）</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 第三屏：全功能 GIS 洪峰流量孪生工作台（覆盖任务 4.2 & 4.3 全部验收指标） -->
+  <section id="workbench" class="workbench-section">
+    <div class="container">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">龙溪河洪峰流量实时孪生工作台</h2>
+          <p class="section-desc">
+            点击地图上龙溪河主干流可查询历史洪峰并查看双轴过程线；在右侧面板可切换暴雨情景或调整参数，实时触发 FastAPI 模型计算并入库。
+          </p>
+        </div>
+        <button id="btnFitBasin" class="btn-sm" type="button">重置流域视野</button>
+      </div>
+
+      <div class="workbench-top">
+        <!-- 左上：Leaflet GIS 地图 + 72h 时间演进条 -->
+        <div class="gis-column">
+          <div class="gis-map-frame ticks">
+            <div id="twinMap"></div>
+
+            <!-- 地图顶部醒目实时演进遥测浮窗（大字号雨强与流量） -->
+            <div class="map-hud ticks" aria-live="polite">
+              <div class="hud-cell">
+                <span class="hud-k">演进时刻</span>
+                <strong id="hudTime" class="hud-v num">--</strong>
+              </div>
+              <div class="hud-cell">
+                <span class="hud-k">当前雨强</span>
+                <strong id="hudRain" class="hud-v num is-rain">0.00<span class="hud-u">mm/h</span></strong>
+                <div class="hud-meter"><span id="hudRainBar" class="hud-meter-fill"></span></div>
+              </div>
+              <div class="hud-cell">
+                <span class="hud-k">当前流量</span>
+                <strong id="hudFlow" class="hud-v num is-low">--<span class="hud-u">m³/s</span></strong>
+                <div class="hud-meter"><span id="hudFlowBar" class="hud-meter-fill"></span></div>
+              </div>
+            </div>
+
+            <!-- 流量分级图例 -->
+            <div class="map-legend" aria-label="洪峰流量分级图例">
+              <h3 class="legend-heading">洪峰流量分级图例</h3>
+              <div class="legend-row">
+                <span class="swatch-line" style="background: var(--flood-low);"></span>
+                <span>小于 500 m³/s（常态低水）</span>
+              </div>
+              <div class="legend-row">
+                <span class="swatch-line" style="background: var(--flood-mid);"></span>
+                <span>500 至 2000 m³/s（中常洪水）</span>
+              </div>
+              <div class="legend-row">
+                <span class="swatch-line" style="background: var(--flood-high);"></span>
+                <span>大于 2000 m³/s（高危大洪水）</span>
+              </div>
+              <div class="legend-row">
+                <span class="swatch-poly"></span>
+                <span>龙溪河流域边界</span>
+              </div>
+              <div class="legend-row">
+                <span class="swatch-dot"></span>
+                <span>重庆水文监测站</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 72h 预报演进时间轴 -->
+          <div class="temporal-bar">
+            <button id="btnPlayTimeline" class="temporal-btn" type="button">
+              <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="6 4 20 12 6 20 6 4" />
+              </svg>
+              <span id="playBtnText">播放 72h 演进</span>
+            </button>
+            <button id="btnQuickStormPlay" class="btn-sm" type="button">暴雨涨水演示</button>
+            <input id="timelineSlider" class="temporal-slider" type="range" min="0" max="71" value="0" aria-label="72小时演进进度" />
+            <div id="timelineReadout" class="temporal-readout num">第 1 / 72 小时</div>
+          </div>
+        </div>
+
+        <!-- 右上：与地图严格等高的核心预报与触发面板 -->
+        <aside class="control-rail" aria-label="洪峰预报与模型控制面板">
+          <div class="rail-band">
+            <div class="band-header">
+              <h3 class="band-title">当前洪峰流量预报</h3>
+              <span id="riverTag" class="band-meta">龙溪河 F4B00000000L</span>
+            </div>
+
+            <div class="peak-stage ticks">
+              <div id="heroPeakFlow" class="peak-figure num is-low">--<span class="unit">m³/s</span></div>
+              <div class="peak-ci">
+                <span>±10% 参数扰动置信区间</span>
+                <strong id="heroCi" class="num">[--, --] m³/s</strong>
+              </div>
+            </div>
+
+            <div class="kv-grid">
+              <div class="kv-cell">
+                <span class="kv-k">预警等级</span>
+                <span id="heroLevel" class="kv-v">--</span>
+              </div>
+              <div class="kv-cell">
+                <span class="kv-k">峰现时间</span>
+                <span id="heroPeakTime" class="kv-v num">--</span>
+              </div>
+              <div class="kv-cell">
+                <span class="kv-k">72h 流域面雨量</span>
+                <span id="heroRain" class="kv-v num">--</span>
+              </div>
+              <div class="kv-cell">
+                <span class="kv-k">计算情景</span>
+                <span id="heroScenario" class="kv-v">--</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="rail-band rail-band-grow">
+            <div class="band-header">
+              <h3 class="band-title">模型推演与触发计算</h3>
+              <span class="band-meta">径流曲线与线性水库</span>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="scenarioSelect">降雨输入情景</label>
+              <select id="scenarioSelect" class="field-input">
+                <option value="msn_72h_realtime">MSN 未来 72h 实时预报（数据库最新）</option>
+                <option value="design_storm_100mm">24h 100mm 中常暴雨预警推演</option>
+                <option value="extreme_storm_180mm">24h 180mm 高危大暴雨推演</option>
+              </select>
+            </div>
+
+            <div class="field-row-2">
+              <div>
+                <label class="field-label" for="inputCn">CN 值覆盖 (1 至 100)</label>
+                <input id="inputCn" class="field-input num" type="number" step="0.5" min="1" max="100" placeholder="默认 70.01" />
+              </div>
+              <div>
+                <label class="field-label" for="inputLagK">汇流滞时 K (小时)</label>
+                <input id="inputLagK" class="field-input num" type="number" step="0.5" min="1" max="48" placeholder="默认 10.5" />
+              </div>
+            </div>
+
+            <div id="formError" class="field-error" role="alert"></div>
+
+            <button id="btnTriggerCalc" class="btn-primary" type="button" style="width: 100%; margin-top: auto;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+              </svg>
+              <span>触发洪峰孪生计算</span>
+            </button>
+          </div>
+        </aside>
+      </div>
+
+      <!-- 下半区：宽屏双轴过程线 + 历史与重庆水文实测双栏数据台 -->
+      <div class="workbench-bottom">
+        <section class="deck-panel ticks" aria-label="72小时降雨流量过程线">
+          <div class="band-header">
+            <h3 class="band-title">72 小时降雨-流量双轴过程线</h3>
+            <span class="band-meta">上方蓝柱为小时雨强，曲线为断面流量，亮绿竖线随播放实时扫描</span>
+          </div>
+          <div id="mainChart" class="hydro-wrap hydro-wide"></div>
+        </section>
+
+        <section class="deck-panel" aria-label="历史计算与重庆水文实测">
+          <div class="band-header">
+            <h3 class="band-title">运行记录与水文实测</h3>
+            <div class="tab-strip tab-strip-inline" role="tablist">
+              <button id="tabRuns" class="tab-btn is-active" type="button" role="tab" aria-selected="true">历史洪峰计算</button>
+              <button id="tabObs" class="tab-btn" type="button" role="tab" aria-selected="false">重庆水文实测</button>
+            </div>
+          </div>
+          <div id="recordList" class="record-list record-list-deck"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- 页脚 -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>重庆龙溪河洪峰流量数字孪生系统（《数字孪生流域》与《智慧水利系统》课程实践）</span>
+      <span>数据来源：Copernicus 30m DEM / ESA WorldCover / SoilGrids / MSN 天气 / 重庆水文平台</span>
+    </div>
+  </footer>
+
+  <!-- 查看详情 Modal -->
+  <div id="detailModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <h3 id="modalTitle" class="modal-title">洪峰计算详情</h3>
+        <button id="modalCloseBtn" class="icon-btn" type="button" aria-label="关闭详情弹窗">关闭</button>
+      </div>
+      <div id="modalKpis" class="kv-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 14px;"></div>
+      <div id="modalChart" class="hydro-wrap" style="height: 210px; margin-bottom: 16px;"></div>
+      <h4 style="margin: 0 0 8px; font-size: 14px; font-weight: 500;">重庆水文实测流量参考（和林 / 但渡）</h4>
+      <table class="data-table">
+        <thead>
+          <tr><th>测站</th><th>观测时刻</th><th>水位 (m)</th><th>流量 (m³/s)</th><th>水势</th></tr>
+        </thead>
+        <tbody id="modalObsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="js/longxi_layers.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

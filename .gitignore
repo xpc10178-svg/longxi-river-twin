@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.idea/
+.venv/
+venv/
+*.sdat
+*.sgrd
+*.mgrd
+*.aux.xml
+*.ovr
+*.log
+.archify/*.json
+web/*.finalize*.json
+web/*.browser-check.json
