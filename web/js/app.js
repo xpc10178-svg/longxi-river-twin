@@ -448,13 +448,18 @@
     }
     return {...p, baseflow_m3s: base};
   }
+  const API_ORIGIN = /(^|\.)github\.io$/i.test(location.hostname)
+    ? 'https://longxi-river-twin.onrender.com'
+    : '';
+  if (API_ORIGIN && $('docs')) $('docs').href = `${API_ORIGIN}/docs`;
+
   async function request(url, body) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
+    const timeout = setTimeout(() => controller.abort(), API_ORIGIN ? 25000 : 6000);
     try {
       const options = {signal: controller.signal, cache: 'no-store'};
       if (body) Object.assign(options, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-      const response = await fetch(url, options);
+      const response = await fetch(`${API_ORIGIN}${url}`, options);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return await response.json();
     } finally {

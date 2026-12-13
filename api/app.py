@@ -104,6 +104,17 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def disable_static_cache(request: Request, call_next):
+    response = await call_next(request)
+    p = request.url.path.lower()
+    if p in ("/", "/v2", "/v2/") or p.endswith((".html", ".css", ".js")):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    return response
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(_req: Request, exc: RequestValidationError):
     return JSONResponse(status_code=400, content={"error": "Bad Request", "message": "请求参数校验失败", "details": exc.errors()})
@@ -441,7 +452,8 @@ def compute_sensitivity(req: SensitivityRequest):
     }
 
 
-# 预留前端目录挂载（阶段四做好高颜值 web/ 页面后自动托管到根路径）
+# 预留前端目录挂载（同时提供 /v2 全新无缓存路径与根路径 /）
 WEB_DIR = os.path.join(BASE_DIR, "web")
 if os.path.isdir(WEB_DIR):
+    app.mount("/v2", StaticFiles(directory=WEB_DIR, html=True), name="web_v2")
     app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
