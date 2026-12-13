@@ -13,4 +13,10 @@ venv/
 .archify/*.json
 web/*.finalize*.json
 web/*.browser-check.json
+web/architecture.delivery.json
 bin/*.exe
+/longxi_basin.qgz
+/longxi_saga_*
+/longxi_watershed*
+/saga_basins*
+/saga_channels*

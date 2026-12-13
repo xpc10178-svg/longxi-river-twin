@@ -1,937 +1,531 @@
-/**
- * 龙溪河洪峰流量数字孪生观测台前端逻辑 (web/js/app.js)
- * 整合能力：
- * 1. Hallmark Vantage 三维流域点云激光扫掠画布（自动暂停、支持 reduced-motion）
- * 2. Scroll World 灵感改编：滚动驱动的龙溪河 4 航段 GIS 飞行巡航
- * 3. UI/UX Pro Max 暗/亮双主题制图底图同步切换
- * 4. 完整 FastAPI 联调：GET /api/health、GET /api/rivers、GET /api/rivers/{id}/history、POST /api/peakflow
- * 5. 72h 动态演进播放、SVG 双轴过程线与后端离线优雅容错
- */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const num = id => $(id).valueAsNumber;
+  const fmt = (v, digits = 2) => Number.isFinite(v) ? v.toFixed(digits) : '—';
+  const esc = v => String(v ?? '—').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const shortTime = t => /^\d{4}-/.test(t) ? t.slice(5, 16).replace('T', ' ') : t;
+  const pressed = (el, value) => el.setAttribute('aria-pressed', String(value));
+  const M = window.LongxiModel, riverId = M.defaults.river_id;
+  const names = Object.fromEntries(Object.entries(M.presets).map(([id, p]) => [id, p.label]));
+  const label = id => names[id] ?? (id === 'custom_rainfall' ? '自定义暴雨' : id);
+  const design = 'design_storm_100mm', extreme = 'extreme_storm_180mm';
+  const paths = {
+    map: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16',
+    rain: 'M5 15a4.5 4.5 0 0 1 1-9 6 6 0 0 1 11.5 2 3.5 3.5 0 0 1 1 7M9 13l-2 5m6-4-3 8m7-9-2 6',
+    pulse: 'M2 12h5l3-9 4 18 3-9h5',
+    sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+    moon: 'M21 14A9 9 0 0 1 10 3a8 8 0 0 0 11 11Z',
+    arch: 'M9 3h6v5H9zM3 16h6v5H3zm12 0h6v5h-6zM12 8v4M6 16v-4h12v4',
+    code: 'M7 7l-5 5 5 5m10-10 5 5-5 5m-3-14-4 18',
+    download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+    layers: 'M12 2 2 7l10 5 10-5zM2 12l10 5 10-5M2 17l10 5 10-5',
+    plus: 'M4 12h16M12 4v16', minus: 'M4 12h16',
+    target: 'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 2v4m0 12v4M2 12h4m12 0h4M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    play: 'M6 4l13 8-13 8Z', pause: 'M6 4h3v16H6zm9 0h3v16h-3z',
+    tune: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zm6 6h4v4h-4zm-6 6h4v4H7z',
+    reset: 'M4 4v6h6M4 10a8 8 0 1 1 1 7', bolt: 'M14 2 4 14h7l-1 8 10-12h-7Z',
+    shield: 'M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8 12l3 3 5-6',
+    waves: 'M2 6q2-3 5 0t5 0 5 0 5 0M2 12q2-3 5 0t5 0 5 0 5 0M2 18q2-3 5 0t5 0 5 0 5 0'
+  };
+  const icon = key => `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[key]}"/></svg>`;
+  all('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)));
+  function setIcon(el, key) {
+    el.dataset.icon = key;
+    el.innerHTML = icon(key);
+  }
+  function badge(text, severity) {
+    return `<span class="badge" style="--risk:var(--${['sea', 'amber', 'red'][severity]})">${esc(text)}</span>`;
+  }
+  const flowBadge = q => badge(M.classify(q), q < 500 ? 0 : q <= 2000 ? 1 : 2);
+  function table(id, columns, rows, action = '') {
+    const cells = (values, tag) => values.map(v => `<${tag}>${esc(v)}</${tag}>`).join('');
+    const body = rows.map((row, i) => `<tr>${cells(row, 'td')}${action ? `<td><button data-row="${i}">${action}</button></td>` : ''}</tr>`).join('');
+    $(id).innerHTML = `<table><thead><tr>${cells(columns, 'th')}${action ? '<th>操作</th>' : ''}</tr></thead><tbody>${body || `<tr><td colspan="${columns.length}">暂无记录</td></tr>`}</tbody></table>`;
+  }
+  function options(id, entries) {
+    const el = $(id), prev = el.value;
+    el.replaceChildren(...entries.map(([key, title]) => new Option(title, key)));
+    if (entries.some(([key]) => key === prev)) el.value = prev;
+  }
+  let toastTimer;
+  function toast(text) {
+    clearTimeout(toastTimer);
+    $('toast').textContent = text;
+    $('toast').hidden = false;
+    toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3400);
+  }
 
-(function () {
-  "use strict";
-
-  const RIVER_ID = "F4B00000000L";
-  const API_BASE = window.location.protocol.startsWith("http") ? "" : "http://127.0.0.1:8088";
-  const LAYERS = window.LONGXI_LAYERS || {};
-
-  const state = {
-    theme: "dark",
-    online: false,
-    runs: [],
-    observations: [],
-    hydrograph: [],
-    activeTab: "runs",
-    playTimer: null,
-    playIdx: 0,
-    activeBeat: 0,
+  let data = window.SNAPSHOT, online = false, workspace = 'gis';
+  let current, currentOptions, step = 0, timer = null, speed = 1;
+  const preset = id => M.scenario(id, data.weather);
+  const charts = new Map();
+  const color = key => getComputedStyle(document.documentElement).getPropertyValue('--' + key).trim();
+  const hours = n => Array.from({length: n}, (_, i) => `+${i}h`);
+  const line = (name, data, extra) => ({name, type: 'line', data, showSymbol: false, lineStyle: {width: 2.3}, ...extra});
+  const bar = (name, data, extra) => ({name, type: 'bar', data, barMaxWidth: 32, ...extra});
+  function category(data) {
+    return {type: 'category', data, axisTick: {show: false}, axisLine: {lineStyle: {color: color('rule')}},
+      axisLabel: {color: color('sub'), hideOverlap: true, fontSize: 11}};
+  }
+  function valueAxis(extra) {
+    return {type: 'value', axisLabel: {color: color('sub'), fontSize: 11}, splitNumber: 4,
+      splitLine: {lineStyle: {color: color('rule'), type: 'dashed'}}, ...extra};
+  }
+  function draw(id, option) {
+    const el = $(id);
+    if (!el.clientWidth || !el.clientHeight || !window.echarts) return;
+    if (!charts.has(id)) charts.set(id, echarts.init(el));
+    const chart = charts.get(id);
+    chart.setOption({animation: false, color: ['accent', 'sea', 'amber', 'red'].map(color),
+      textStyle: {color: color('sub'), fontFamily: 'Microsoft YaHei, sans-serif'},
+      grid: {left: 10, right: 14, top: 43, bottom: 6, containLabel: true},
+      legend: {type: 'scroll', top: 0, textStyle: {color: color('sub')}, pageTextStyle: {color: color('sub')}},
+      tooltip: {trigger: 'axis', confine: true, renderMode: 'richText'}, ...option}, true);
+    return chart;
+  }
+  function resize() {
+    map?.invalidateSize();
+    charts.forEach((chart, id) => { if ($(id).clientWidth) chart.resize(); });
+  }
+  let resizeFrame;
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(resize);
+  });
+  function renderWorkspace() {
+    if (workspace === 'gis') drawHydro();
+    if (workspace === 'studio') drawStudio();
+    if (workspace === 'diagnosis') drawDiagnosis();
+    resize();
+  }
+  const tabs = ['gis', 'studio', 'diagnosis'];
+  function show(id) {
+    if (id !== 'gis') stop();
+    workspace = id;
+    tabs.forEach(key => { $(key).hidden = key !== id; });
+    all('nav button').forEach((button, i) => pressed(button, tabs[i] === id));
+    renderWorkspace();
+    window.scrollTo(0, 0);
+  }
+  all('nav button').forEach((el, i) => { el.onclick = () => show(tabs[i]); });
+  $('theme').onclick = () => {
+    const root = document.documentElement;
+    const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = theme;
+    setIcon($('theme'), theme === 'dark' ? 'sun' : 'moon');
+    map?.setBase(theme);
+    renderWorkspace();
   };
 
-  let twinMap, flightMap;
-  let twinMainstem, twinMainstemGlow, twinFlowStreak, floodWaveDot, twinWatershed;
-  let mainstemCoordsFlat = [];
-  let twinDarkTile, twinLightTile, flightDarkTile, flightLightTile;
+  // 地图、播放器和过程线共享一个时间索引。
+  const map = window.LongxiMap.create(i => { stop(); seek(i); });
+  function marks() {
+    return {silent: true, symbol: 'none', animation: false, label: {position: 'insideEndTop', fontSize: 10}, data: [
+      ...[500, 2000].map((q, i) => ({yAxis: q, label: {formatter: String(q), color: color(i ? 'red' : 'amber')},
+        lineStyle: {color: color(i ? 'red' : 'amber'), type: 'dashed', opacity: .75}})),
+      {xAxis: step, label: {show: false}, lineStyle: {type: 'solid', width: 1.5, color: color('ink')}}
+    ]};
+  }
+  function gridClick(chart, handler) {
+    if (!chart) return;
+    const zr = chart.getZr();
+    if (chart.gridHandler) zr.off('click', chart.gridHandler);
+    chart.gridHandler = e => {
+      const pixel = [e.offsetX, e.offsetY];
+      if (!chart.containPixel({gridIndex: 0}, pixel)) return;
+      const [x, y] = chart.convertFromPixel({xAxisIndex: 0, yAxisIndex: 0}, pixel);
+      handler(Math.round(x), y);
+    };
+    zr.on('click', chart.gridHandler);
+  }
+  function drawHydro() {
+    const {hydrograph: rows, lower, upper} = current;
+    const rain = rows.map(r => r.rain_mm), q = rows.map(r => r.flow_m3s);
+    const band = {stack: 'range', silent: true, lineStyle: {opacity: 0}, tooltip: {show: false}, emphasis: {disabled: true}};
+    const chart = draw('hydroChart', {
+      legend: {show: false}, grid: {left: 10, right: 14, top: 12, bottom: 5, containLabel: true},
+      xAxis: category(hours(rows.length)),
+      yAxis: [valueAxis({min: 0, max: Math.ceil(Math.max(2200, ...upper) * 1.08 / 100) * 100}),
+        valueAxis({inverse: true, min: 0, max: Math.ceil(Math.max(1, ...rain) * 3), splitLine: {show: false}})],
+      tooltip: {trigger: 'axis', confine: true, renderMode: 'richText', formatter: items => {
+        const i = items[0]?.dataIndex;
+        return rows[i] ? `${rows[i].time}  +${i}h\n降雨 ${rain[i]} mm/h\n流量 ${q[i]} m³/s\n扰动 ${lower[i]} – ${upper[i]} m³/s` : '';
+      }},
+      series: [bar('降雨', rain, {yAxisIndex: 1, color: color('accent'), barWidth: '66%'}),
+        line('下界', lower, band), line('参数扰动', upper.map((v,i) => v - lower[i]), {...band, areaStyle: {color: color('sea'), opacity: .2}}),
+        line('流量', q, {id: 'flow', color: color('sea'), markLine: marks()})]
+    });
+    gridClick(chart, i => { stop(); seek(i); });
+  }
+  function seek(i, updateChart = true) {
+    const rows = current.hydrograph;
+    step = Math.max(0, Math.min(rows.length - 1, i));
+    const r = rows[step];
+    $('step').textContent = `+${step} h`;
+    $('timeline').value = step;
+    $('hud').innerHTML = `<small>演进时刻</small><time>${esc(shortTime(r.time))}</time>
+      <div><small>雨强</small><b>${fmt(r.rain_mm)}<small>mm/h</small></b></div>
+      <meter max="${Math.max(1,...rows.map(item => item.rain_mm))}" value="${r.rain_mm}"></meter>
+      <div><small>流量</small><b>${fmt(r.flow_m3s)}<small>m³/s</small></b></div>
+      <footer>当前预警 ${flowBadge(r.flow_m3s)}</footer>`;
+    map?.update(r, step, rows.length, !!timer);
+    if (updateChart && workspace === 'gis') charts.get('hydroChart')?.setOption({series: [{id: 'flow', markLine: marks()}]});
+  }
+  function stop() {
+    clearInterval(timer);
+    timer = null;
+    setIcon($('play'), 'play');
+    $('play').setAttribute('aria-label', '播放');
+    $('map').classList.add('paused');
+  }
+  function play() {
+    stop();
+    if (step >= current.hydrograph.length - 1) seek(0);
+    setIcon($('play'), 'pause');
+    $('play').setAttribute('aria-label', '暂停');
+    $('map').classList.remove('paused');
+    timer = setInterval(() => {
+      seek(step + 1);
+      if (step >= current.hydrograph.length - 1) stop();
+    }, 1000 / speed);
+  }
+  $('play').onclick = () => timer ? stop() : play();
+  $('speed').onclick = () => {
+    speed = speed === 4 ? 1 : speed * 2;
+    $('speed').textContent = speed + 'x';
+    if (timer) play();
+  };
+  $('timeline').oninput = () => { stop(); seek(num('timeline')); };
+  function updateAmc() {
+    all('#amc button').forEach(b => pressed(b, Number(b.value) === num('cn')));
+  }
+  function setParams(p) {
+    $('cn').value = p.cn;
+    $('lag').value = p.lag_k_hours;
+    $('bf').value = p.baseflow_m3s;
+    updateAmc();
+  }
+  all('#amc button').forEach(b => { b.onclick = () => { $('cn').value = b.value; updateAmc(); }; });
+  $('cn').oninput = updateAmc;
+  $('reset').onclick = () => setParams(M.defaults);
+  function activate(p, mode, saved = null) {
+    stop();
+    currentOptions = p;
+    current = {...M.forecast(p), ...saved};
+    setParams(p);
+    const r = current, title = label(r.scenario_name), rows = r.hydrograph;
+    $('mode').textContent = mode;
+    $('active').textContent = title;
+    $('end').textContent = `${rows.length} h`;
+    $('timeline').max = rows.length - 1;
+    all('#presets button').forEach(b => pressed(b, b.value === r.scenario_name));
+    const peakHour = rows.findIndex(v => v.time === r.peak_time);
+    $('metrics').innerHTML = [
+      ['rain','累计面雨量',fmt(r.total_rain_mm),'mm',title],
+      ['waves','累计净雨',fmt(r.total_runoff_mm),'mm',`产流系数 ${r.total_rain_mm ? fmt(r.total_runoff_mm / r.total_rain_mm) : '—'}`],
+      ['pulse','预测洪峰',fmt(r.peak_flow),'m³/s',M.classify(r.peak_flow)],
+      ['target','峰现时刻',`+${peakHour}`,'h',shortTime(r.peak_time)],
+      ['shield','洪峰扰动区间',`${fmt(r.ci_lower,0)} – ${fmt(r.ci_upper,0)}`,'m³/s','CN × K 双参数 ±10%']
+    ].map(([key,name,v,unit,note]) => `<div class="metric"><div>${icon(key)}${name}</div><strong>${v}<small> ${unit}</small></strong><small>${esc(note)}</small></div>`).join('');
+    $('risks').innerHTML = M.risks(r.peak_flow).map(a => `<div>${a.district}${badge(a.level,a.severity)}<small>${a.advice}</small></div>`).join('');
+    seek(0, false);
+    if (workspace === 'gis') drawHydro();
+    else show('gis');
+  }
+  for (const [id,title] of Object.entries(names)) {
+    const b = document.createElement('button');
+    b.value = id;
+    b.innerHTML = icon(id === 'msn_72h_realtime' ? 'rain' : 'waves') + title;
+    b.onclick = () => activate(preset(id), '情景预览');
+    $('presets').append(b);
+  }
+  $('demo').onclick = () => {
+    activate(preset(extreme), '涨水演示');
+    speed = 4; $('speed').textContent = '4x';
+    seek(6); play();
+  };
+  $('params').onsubmit = e => {
+    e.preventDefault();
+    compute({...currentOptions, cn: num('cn'), lag_k_hours: num('lag'), baseflow_m3s: num('bf')});
+  };
 
-  // -------------------------------------------------------------------------
-  // 工具函数
-  // -------------------------------------------------------------------------
-  function cssVar(name) {
-    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // 暴雨草案独立于 GIS 当前记录，编辑时不写入台账。
+  let draft = M.storm(), draftRun;
+  const customOptions = () => ({...preset(design), ...M.defaults, scenario_name: 'custom_rainfall', rainfall_mm: draft});
+  const sources = [['active','当前 GIS 过程'], ['draft','自定义暴雨草案'], ...Object.entries(names)];
+  const sourceName = id => sources.find(s => s[0] === id)[1];
+  function getRun(id) {
+    if (id === 'active') return current;
+    if (id === 'draft') return draftRun ??= M.forecast(customOptions());
+    return M.forecast(preset(id));
+  }
+  const flows = r => r.hydrograph.map(v => v.flow_m3s);
+  function outputs() {
+    all('.sliders input').forEach(el => { el.previousElementSibling.value = `${el.value} ${el.dataset.unit}`; });
+  }
+  function drawRain() {
+    const chart = draw('rainChart', {xAxis: category(hours(72)), yAxis: valueAxis({min: 0}),
+      series: [bar(`逐时降雨 (mm) · 合计 ${fmt(draft.reduce((a,b) => a+b,0))} mm`, draft, {barWidth: '75%'})]});
+    gridClick(chart, (i, y) => {
+      if (i < 0 || i >= draft.length) return;
+      draft = M.adjustRain(draft, i, y);
+      refreshDraft();
+    });
+  }
+  function refreshDraft() {
+    draftRun = null;
+    outputs(); drawRain();
+    if ($('inflow').value === 'draft') drawRoute();
+    if (selected().includes('draft')) drawCompare();
+  }
+  function generate(jitter) {
+    if (num('duration') + num('start') > 72) $('start').value = 72 - num('duration');
+    draft = M.storm({total: num('total'), start: num('start'), duration: num('duration'), pattern: $('pattern').value, jitter});
+    refreshDraft();
+  }
+  for (const id of ['total','duration','start','pattern']) $(id).oninput = () => generate(false);
+  $('jitter').onclick = () => generate(true);
+  $('custom').onclick = () => compute(customOptions());
+  options('inflow', sources);
+  function routeResult() {
+    return M.route(flows(getRun($('inflow').value)), {enabled: $('enabled').checked, rate: num('rate'), delay: num('delay')});
+  }
+  function drawRoute() {
+    outputs();
+    $('rate').disabled = $('delay').disabled = !$('enabled').checked;
+    const a = routeResult();
+    $('reservoir').innerHTML = [['天然峰值 m³/s',a.peak],['调蓄后 m³/s',a.after],['削峰量 m³/s',a.reduction],
+      ['削峰率 %',a.rate],['最大拦蓄 万m³',a.maxStorage]].map(([k,v]) => `<div>${k}<b>${fmt(v)}</b></div>`).join('');
+    draw('routeChart', {xAxis: category(hours(a.inflow.length)), yAxis: valueAxis(),
+      series: [line('入库 (m³/s)', a.inflow, {areaStyle: {opacity: .09}}), line('出库 (m³/s)', a.outflow.map(q => +fmt(q)))]});
+  }
+  for (const id of ['inflow','enabled','rate','delay']) $(id).oninput = drawRoute;
+  const selected = () => all('#choices input:checked').map(b => b.value);
+  $('choices').innerHTML = sources.map(([key,title]) => `<label class="choice"><input type="checkbox" value="${key}" ${['draft',design,extreme].includes(key) ? 'checked' : ''}>${title}</label>`).join('');
+  $('choices').onchange = e => {
+    const n = selected().length;
+    if (n < 2 || n > 4) {
+      e.target.checked = !e.target.checked;
+      toast('请选择 2–4 个情景进行对比');
+    } else drawCompare();
+  };
+  function drawCompare() {
+    const items = selected().map(id => [sourceName(id), getRun(id)]);
+    draw('compareChart', {xAxis: category(hours(Math.max(...items.map(([,r]) => r.hydrograph.length)))),
+      yAxis: valueAxis({name: 'm³/s'}), series: items.map(([name,r]) => line(name, flows(r)))});
+    table('compare', ['情景','降雨 mm','净雨 mm','洪峰 m³/s','峰现时刻','扰动范围 m³/s','分级'],
+      items.map(([name,r]) => [name,fmt(r.total_rain_mm),fmt(r.total_runoff_mm),fmt(r.peak_flow),
+        `+${r.hydrograph.findIndex(x => x.time === r.peak_time)} h`,`${r.ci_lower} – ${r.ci_upper}`,M.classify(r.peak_flow)]));
+  }
+  function drawStudio() {
+    drawRain(); drawRoute(); drawCompare();
   }
 
-  function flowColor(q) {
-    if (q < 500) return cssVar("--flood-low") || "#38bdf8";
-    if (q <= 2000) return cssVar("--flood-mid") || "#2563eb";
-    return cssVar("--flood-high") || "#ef4444";
+  // 诊断工作区按站号合并元数据和最新一次实测，缺测值不补零。
+  function drawLevels() {
+    const rows = data.river.stations.map(s => {
+      const o = data.history.flow_observations.find(v => v.station_id === s.station_id);
+      if (!o || !Number.isFinite(o.water_level_m)) return null;
+      const margin = level => Number.isFinite(level) ? +fmt(level - o.water_level_m) : null;
+      return {...s, ...o, warn: margin(s.warning_level_m), guarantee: margin(s.guarantee_level_m)};
+    }).filter(Boolean);
+    $('stations').innerHTML = rows.map(s => {
+      const risk = s.guarantee !== null && s.guarantee <= 0 ? 2 : s.warn !== null && s.warn <= 0 ? 1 : 0;
+      return `<button data-id="${esc(s.station_id)}"><strong>${esc(s.station_name)}${badge(s.warn === null ? '无阈值' : ['正常','达警戒','达保证'][risk],risk)}</strong>
+        <b>${fmt(s.water_level_m)} m</b><small>${esc(s.water_trend)} · ${fmt(s.flow_m3s)} m³/s</small><small>${esc(shortTime(s.obs_time))}</small></button>`;
+    }).join('');
+    all('#stations button').forEach(b => { b.onclick = () => { show('gis'); map?.locate(b.dataset.id); }; });
+    draw('levelChart', {xAxis: category(rows.map(s => s.station_name)), yAxis: valueAxis(),
+      series: [bar('距警戒水位 (m)', rows.map(s => s.warn), {color: color('amber')}),bar('距保证水位 (m)', rows.map(s => s.guarantee))]});
   }
-
-  function flowClass(q) {
-    if (q < 500) return "is-low";
-    if (q <= 2000) return "is-mid";
-    return "is-high";
+  const weatherFields = {rain_mm: ['雨量','mm'], precip_prob_pct: ['降水概率','%'], temp_c: ['气温','°C'],
+    humidity_pct: ['湿度','%'], wind_spd_kmh: ['风速','km/h']};
+  let weatherField = 'rain_mm';
+  $('weatherTabs').innerHTML = Object.entries(weatherFields).map(([key,[name]]) => `<button value="${key}">${name}</button>`).join('');
+  all('#weatherTabs button').forEach(b => { b.onclick = () => { weatherField = b.value; drawWeather(); }; });
+  function drawWeather() {
+    const stations = data.weather.stations;
+    const times = [...new Set(stations.flatMap(s => s.records.map(r => r.time)))].sort().slice(0,72);
+    $('weatherDate').textContent = times.length ? `${shortTime(times[0])} 至 ${shortTime(times.at(-1))}` : '暂无预报';
+    all('#weatherTabs button').forEach(b => pressed(b, b.value === weatherField));
+    const unit = weatherFields[weatherField][1];
+    draw('weatherChart', {xAxis: category(times.map(shortTime)), yAxis: valueAxis({name: unit, max: unit === '%' ? 100 : undefined, scale: unit === '°C'}),
+      series: stations.map(s => {
+        const values = new Map(s.records.map(r => [r.time, r[weatherField]]));
+        return line(s.station_name, times.map(t => values.get(t) ?? null));
+      })});
+    table('summary',['站点','总雨 mm','峰雨 mm/h','最高降水概率','均温 °C','湿度','最大风速 km/h'], stations.map(s => {
+      const winds = s.records.map(r => r.wind_spd_kmh).filter(Number.isFinite);
+      return [s.station_name,fmt(s.total_rain_mm),fmt(s.max_rain_mm),fmt(s.max_precip_prob_pct,0)+'%',
+        fmt(s.avg_temp_c,1),fmt(s.avg_humidity_pct,0)+'%',fmt(Math.max(...winds),1)];
+    }));
   }
-
-  function flowLevelText(q) {
-    if (q < 500) return "常态低水 (<500 m³/s)";
-    if (q <= 2000) return "中常洪水 (500–2000 m³/s)";
-    return "高危大洪水 (>2000 m³/s)";
+  options('sensitivity', Object.entries(names));
+  $('sensitivity').value = design;
+  let heatRequest = 0, heatCache;
+  function drawHeat(result) {
+    const {matrix,cn_values,lag_k_values,base_peak,min_peak,max_peak} = result;
+    $('baseline').textContent = `基准洪峰 ${fmt(base_peak)} m³/s · 变化范围 ${fmt(min_peak)} – ${fmt(max_peak)} m³/s`;
+    draw('heatChart', {
+      legend: {show: false}, grid: {top: 28, left: 12, bottom: 45, right: 35, containLabel: true},
+      xAxis: {...category(cn_values.map(v => fmt(v))), name: 'CN'},
+      yAxis: {...category(lag_k_values.map(v => fmt(v))), name: 'K (h)'},
+      visualMap: {min: min_peak, max: Math.max(max_peak,min_peak+.01), orient: 'horizontal', left: 'center', bottom: 0,
+        text: ['高','低'], textStyle: {color: color('sub')}, inRange: {color: ['#15539a','#087c7d','#99600e','#ab3443']}},
+      tooltip: {trigger: 'item', renderMode: 'richText', confine: true, formatter: ({value: [x,y,v]}) => `CN ${cn_values[x]} · K ${lag_k_values[y]} h\n洪峰 ${v} m³/s`},
+      series: [{type: 'heatmap', data: matrix.map(p => [p.cn_idx,p.k_idx,p.peak_flow]), itemStyle: {borderColor: color('field'), borderWidth: 2},
+        label: {show: true, color: '#fff', fontSize: 11, formatter: p => fmt(p.value[2],p.value[2] >= 100 ? 0 : 1)}}]
+    });
   }
-
-  function scenarioName(code) {
-    return (
-      {
-        msn_72h_realtime: "MSN 未来72h实时预报",
-        design_storm_100mm: "24h 100mm 中常暴雨",
-        extreme_storm_180mm: "24h 180mm 高危暴雨",
-        era5_202407_flood: "2024年7月汛期复盘",
-        custom_rainfall: "自定义降雨情景",
-      }[code] || code
-    );
-  }
-
-  function showToast(msg, isError = false) {
-    const el = document.getElementById("toast");
-    el.textContent = msg;
-    el.className = "toast is-shown" + (isError ? " is-error" : "");
-    clearTimeout(el._t);
-    el._t = setTimeout(() => {
-      el.className = "toast";
-    }, 3600);
-  }
-
-  function setStatus(isOnline, text) {
-    state.online = isOnline;
-    const pill = document.getElementById("statusPill");
-    const label = document.getElementById("statusText");
-    const strip = document.getElementById("offlineStrip");
-    if (isOnline) {
-      pill.className = "status-pill is-online";
-      label.textContent = text || "服务在线";
-      strip.classList.remove("is-visible");
-    } else {
-      pill.className = "status-pill is-offline";
-      label.textContent = text || "服务离线（本地快照）";
-      strip.classList.add("is-visible");
-    }
-  }
-
-  async function apiFetch(path, options = {}) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 8000);
+  async function sensitivity() {
+    const id = $('sensitivity').value, ticket = ++heatRequest;
+    if (heatCache?.scenario_name === id) { drawHeat(heatCache); return; }
+    const p = preset(id);
+    drawHeat(M.sensitivity(p));
+    if (!online) return;
     try {
-      const resp = await fetch(`${API_BASE}${path}`, { ...options, signal: ctrl.signal });
-      clearTimeout(timer);
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        const err = new Error(data.detail || data.message || `HTTP ${resp.status}`);
-        err.status = resp.status;
-        throw err;
-      }
-      return data;
-    } catch (e) {
-      clearTimeout(timer);
-      throw e;
+      const result = await request('/api/sensitivity', {river_id: riverId, scenario_name: id,
+        cn_center: p.cn, lag_k_center: p.lag_k_hours, baseflow_m3s: p.baseflow_m3s});
+      if (heatRequest !== ticket) return;
+      if (result.matrix?.length !== 25) throw new Error('敏感性结果不完整');
+      heatCache = result;
+      if (workspace === 'diagnosis') drawHeat(result);
+    } catch {
+      if (ticket === heatRequest) connection(false);
     }
   }
-
-  // -------------------------------------------------------------------------
-  // 1. Hallmark Vantage Hero 三维地形点云激光扫掠画布
-  // -------------------------------------------------------------------------
-  function initTerrainPointCloud() {
-    const canvas = document.getElementById("terrainCanvas");
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    // 从真实龙溪河主干流坐标采样，构建斜视地形点云场
-    const mainCoords = [];
-    const msFeat = LAYERS.mainstem?.features?.[0];
-    if (msFeat?.geometry?.coordinates) {
-      const flatten = (arr) => {
-        if (typeof arr[0] === "number") mainCoords.push(arr);
-        else arr.forEach(flatten);
-      };
-      flatten(msFeat.geometry.coordinates);
-    }
-
-    // 归一化到 [-1, 1] 空间，生成流域河谷三维点云（约 1800 个高程测点）
-    const pts = [];
-    const lonMin = 107.02, lonMax = 107.76, latMin = 29.70, latMax = 30.65;
-    for (let gy = 0; gy < 46; gy++) {
-      for (let gx = 0; gx < 42; gx++) {
-        const u = gx / 41;
-        const v = gy / 45;
-        // 龙溪河呈东北-西南向狭长谷地轮廓
-        const diag = (u - 0.12) * 0.85 - (v - 0.12) * 0.65;
-        if (Math.abs(diag) > 0.24) continue;
-        // 谷底沿中轴下切，两侧山脊抬升，东北上游高于西南下游
-        const ridge = Math.pow(Math.abs(diag) / 0.24, 1.8) * 0.55;
-        const slope = (u + v) * 0.34;
-        const noise = Math.sin(gx * 0.65) * Math.cos(gy * 0.52) * 0.045;
-        const isRiver = Math.abs(diag) < 0.028;
-        const z = Math.max(0.02, ridge + slope + noise - (isRiver ? 0.12 : 0));
-        pts.push({
-          x: (u - 0.5) * 1.9,
-          y: (0.5 - v) * 1.9,
-          z,
-          isRiver,
-        });
-      }
-    }
-
-    // 叠加主干流加密高亮测点
-    const step = Math.max(1, Math.floor(mainCoords.length / 260));
-    for (let i = 0; i < mainCoords.length; i += step) {
-      const [lon, lat] = mainCoords[i];
-      const u = (lon - lonMin) / (lonMax - lonMin);
-      const v = (lat - latMin) / (latMax - latMin);
-      pts.push({
-        x: (u - 0.5) * 1.9,
-        y: (0.5 - v) * 1.9,
-        z: 0.06 + (u + v) * 0.26,
-        isRiver: true,
-      });
-    }
-
-    let width = 0, height = 0, visible = true, t0 = performance.now();
-    let tiltX = 0, tiltY = 0;
-
-    function resize() {
-      const rect = canvas.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      width = rect.width;
-      height = rect.height;
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-
-    canvas.addEventListener("pointermove", (e) => {
-      const r = canvas.getBoundingClientRect();
-      tiltX = ((e.clientX - r.left) / r.width - 0.5) * 0.14;
-      tiltY = ((e.clientY - r.top) / r.height - 0.5) * 0.1;
-    });
-    canvas.addEventListener("pointerleave", () => {
-      tiltX = 0;
-      tiltY = 0;
-    });
-
-    const io = new IntersectionObserver((entries) => {
-      visible = entries[0].isIntersecting;
-    });
-    io.observe(canvas);
-    window.addEventListener("resize", resize);
-    resize();
-
-    function draw(now) {
-      if (visible) {
-        const elapsed = reduced ? 3.2 : (now - t0) / 1000;
-        const rotY = -0.35 + (reduced ? 0 : Math.sin(elapsed * 0.12) * 0.18) + tiltX;
-        const rotX = 0.72 + tiltY;
-        const sweepPos = ((elapsed % 7.5) / 7.5) * 2.2 - 1.1;
-
-        const isLight = state.theme === "light";
-        ctx.clearRect(0, 0, width, height);
-
-        const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
-        const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
-        const scale = Math.min(width, height) * 0.44;
-        const cx = width * 0.52;
-        const cy = height * 0.56;
-
-        for (let i = 0; i < pts.length; i++) {
-          const p = pts[i];
-          const x1 = p.x * cosY - p.y * sinY;
-          const y1 = p.x * sinY + p.y * cosY;
-          const y2 = y1 * cosX - p.z * sinX;
-          const z2 = y1 * sinX + p.z * cosX;
-
-          const persp = 3.2 / (3.2 - z2 * 0.45);
-          const sx = cx + x1 * scale * persp;
-          const sy = cy + y2 * scale * persp;
-
-          const distSweep = Math.abs(p.y - sweepPos);
-          const inSweep = distSweep < 0.13;
-          const sweepBoost = inSweep ? 1 - distSweep / 0.13 : 0;
-
-          let color;
-          let radius = p.isRiver ? 1.85 : 1.25;
-          if (p.isRiver && inSweep) {
-            color = isLight ? "#0f766e" : "#c7f951";
-            radius = 2.6;
-          } else if (p.isRiver) {
-            color = isLight ? "rgba(15, 118, 110, 0.82)" : "rgba(56, 189, 248, 0.82)";
-          } else if (inSweep) {
-            color = isLight ? `rgba(15, 23, 42, ${0.45 + sweepBoost * 0.45})` : `rgba(241, 245, 249, ${0.45 + sweepBoost * 0.5})`;
-            radius = 1.65;
-          } else {
-            const hAlpha = 0.22 + Math.min(0.6, p.z * 0.65);
-            color = isLight ? `rgba(71, 85, 105, ${hAlpha})` : `rgba(148, 175, 200, ${hAlpha})`;
-          }
-
-          ctx.fillStyle = color;
-          ctx.beginPath();
-          ctx.arc(sx, sy, radius, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      if (!reduced) requestAnimationFrame(draw);
-    }
-
-    requestAnimationFrame(draw);
+  $('sensitivity').onchange = sensitivity;
+  let ledgerType = 'runs', ledgerRows, ledgerCsv;
+  function drawLedger() {
+    const runs = ledgerType === 'runs';
+    pressed($('runs'),runs); pressed($('obs'),!runs);
+    const records = runs ? data.history.forecast_runs : data.history.flow_observations;
+    const key = runs ? 'scenario_name' : 'station_name';
+    const values = [...new Set(records.map(r => r[key]))];
+    options('filter', [['',runs ? '全部情景' : '全部站点'], ...values.map(v => [v,runs ? label(v) : v])]);
+    ledgerRows = records.filter(r => !$('filter').value || r[key] === $('filter').value);
+    $('count').textContent = `${ledgerRows.length} / ${records.length} 条`;
+    const columns = runs ? ['计算时间','情景','雨量 mm','CN','K (h)','洪峰 m³/s','峰现时刻','下限','上限','等级']
+      : ['实测时间','站名','区县','水位 m','流量 m³/s','水势','超警戒 m','超保证 m','来源'];
+    const rows = ledgerRows.map(r => runs ? [r.run_time,label(r.scenario_name),r.total_rain_mm,r.cn_used,r.lag_k_hours,
+      r.peak_flow,r.peak_time,r.ci_lower,r.ci_upper,M.classify(r.peak_flow)] : [r.obs_time,r.station_name,r.district,
+      fmt(r.water_level_m),fmt(r.flow_m3s),r.water_trend,fmt(r.over_warning_m),fmt(r.over_guarantee_m),r.data_source]);
+    ledgerCsv = [columns, ...rows];
+    table('ledger', columns, rows, runs ? '加载演进' : '');
+  }
+  for (const id of ['runs','obs']) $(id).onclick = () => { ledgerType = id; drawLedger(); };
+  $('filter').onchange = drawLedger;
+  $('ledger').onclick = e => {
+    const b = e.target.closest('button[data-row]');
+    if (!b) return;
+    const r = ledgerRows[b.dataset.row];
+    if (!r.hydrograph?.length) return toast('该次计算没有可用的过程线');
+    activate(runOptions(r), '历史回放', r);
+  };
+  $('csv').onclick = () => M.csv(`龙溪河-${ledgerType}.csv`,ledgerCsv);
+  all('.export').forEach(b => { b.onclick = () => {
+    const report = {generated_at: new Date().toISOString(), river_id: riverId, source: $('mode').textContent,
+      forecast: current, current_hour: step, risk_estimates: M.risks(current.peak_flow)};
+    if (workspace === 'studio') report.studio = {custom: getRun('draft'), source: sourceName($('inflow').value),
+      reservoir: routeResult(), comparison: selected().map(getRun)};
+    if (workspace === 'diagnosis') report.ledger = {type: ledgerType, filter: $('filter').value, records: ledgerRows};
+    M.json('龙溪河洪峰简报.json',report);
+  }; });
+  function drawDiagnosis() {
+    drawLevels(); drawWeather(); drawLedger(); sensitivity();
   }
 
-  // -------------------------------------------------------------------------
-  // 2. Scroll-Choreographed 流域飞行巡航地图（灵感源自 Scroll World）
-  // -------------------------------------------------------------------------
-  const FLIGHT_STOPS = [
-    { center: [30.5699, 107.6669], zoom: 12, label: "当前聚焦：和林水文站（梁平上游，海拔 428 m，率定误差 1.61%）" },
-    { center: [30.4671, 107.6016], zoom: 11, label: "当前聚焦：普顺河段（垫江中游核心产流区，CN = 70.01）" },
-    { center: [29.8484, 107.1622], zoom: 12, label: "当前聚焦：狮子滩水库与但渡控制站（实测基流 48.3 m³/s）" },
-    { center: [30.18, 107.38], zoom: 9.5, label: "当前聚焦：龙溪河全流域总览（3447.58 km²，215.56 km）" },
-  ];
-
-  function createTileLayers() {
-    const dark = L.tileLayer(
-      "https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
-      { subdomains: "1234", maxZoom: 18, attribution: "&copy; 高德地图（暗夜测绘模式）", className: "dark-map-tiles" }
-    );
-    const light = L.tileLayer(
-      "https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
-      { subdomains: "1234", maxZoom: 18, attribution: "&copy; 高德地图" }
-    );
-    return { dark, light };
+  // 历史表未单列基流。若首小时已有产流，扣除模型计算的首小时直接径流。
+  function runOptions(r, base = r.baseflow_m3s) {
+    const p = {river_id: riverId, scenario_name: r.scenario_name, cn: r.cn_used,
+      lag_k_hours: r.lag_k_hours, baseflow_m3s: 0,
+      rainfall_mm: r.hydrograph.map(v => v.rain_mm), timestamps: r.hydrograph.map(v => v.time)};
+    if (base == null) {
+      const runoff = p.rainfall_mm[0] ? M.forecast(p).hydrograph[0].flow_m3s : 0;
+      base = Math.max(0, r.hydrograph[0].flow_m3s - runoff);
+    }
+    return {...p, baseflow_m3s: base};
   }
-
-  function initFlightMap() {
-    flightMap = L.map("flightMap", {
-      center: FLIGHT_STOPS[0].center,
-      zoom: FLIGHT_STOPS[0].zoom,
-      zoomControl: false,
-      scrollWheelZoom: false,
-    });
-
-    const tiles = createTileLayers();
-    flightDarkTile = tiles.dark;
-    flightLightTile = tiles.light;
-    flightDarkTile.addTo(flightMap);
-
-    if (LAYERS.watershed) {
-      L.geoJSON(LAYERS.watershed, {
-        style: { color: "#22d3ee", weight: 2, dashArray: "6 5", fillColor: "#38bdf8", fillOpacity: 0.08 },
-      }).addTo(flightMap);
-    }
-    if (LAYERS.mainstem) {
-      L.geoJSON(LAYERS.mainstem, {
-        style: { color: "#38bdf8", weight: 4.5, opacity: 0.92 },
-      }).addTo(flightMap);
-    }
-    if (LAYERS.stations) {
-      L.geoJSON(LAYERS.stations, {
-        pointToLayer: (_f, ll) =>
-          L.circleMarker(ll, { radius: 7, fillColor: "#c7f951", color: "#0f172a", weight: 2, fillOpacity: 0.95 }),
-        onEachFeature: (f, l) => l.bindTooltip(f.properties.station_name, { permanent: true, direction: "right", offset: [8, 0] }),
-      }).addTo(flightMap);
-    }
-
-    const beats = Array.from(document.querySelectorAll(".beat-item"));
-    function activateBeat(idx) {
-      if (idx === state.activeBeat && flightMap._inited) return;
-      flightMap._inited = true;
-      state.activeBeat = idx;
-      beats.forEach((el, i) => el.classList.toggle("is-active", i === idx));
-      const stop = FLIGHT_STOPS[idx];
-      if (!stop) return;
-      document.getElementById("flightHud").textContent = stop.label;
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      flightMap.flyTo(stop.center, stop.zoom, { duration: reduced ? 0.01 : 1.15, easeLinearity: 0.25 });
-    }
-
-    beats.forEach((el, idx) => {
-      el.addEventListener("click", () => activateBeat(idx));
-      el.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          activateBeat(idx);
-        }
-      });
-    });
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            activateBeat(Number(entry.target.dataset.beat));
-          }
-        });
-      },
-      { rootMargin: "-35% 0px -45% 0px", threshold: 0.2 }
-    );
-    beats.forEach((b) => observer.observe(b));
-  }
-
-  // -------------------------------------------------------------------------
-  // 3. 主孪生工作台 Leaflet 地图
-  // -------------------------------------------------------------------------
-  function initTwinMap() {
-    twinMap = L.map("twinMap", {
-      center: [30.18, 107.38],
-      zoom: 10,
-      zoomControl: true,
-    });
-
-    const tiles = createTileLayers();
-    twinDarkTile = tiles.dark;
-    twinLightTile = tiles.light;
-    const satTile = L.tileLayer(
-      "https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}",
-      { subdomains: "1234", maxZoom: 18, attribution: "&copy; 高德卫星影像" }
-    );
-    const osmTile = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: "&copy; OpenStreetMap",
-    });
-
-    twinDarkTile.addTo(twinMap);
-
-    twinWatershed = L.geoJSON(LAYERS.watershed, {
-      style: { color: "#22d3ee", weight: 2.2, dashArray: "7 5", fillColor: "#38bdf8", fillOpacity: 0.1 },
-      onEachFeature: (_f, lyr) => lyr.bindTooltip("龙溪河流域边界 (3447.58 km²)", { sticky: true }),
-    }).addTo(twinMap);
-
-    const tributaries = L.geoJSON(LAYERS.tributaries, {
-      style: { color: "#7dd3fc", weight: 1.2, opacity: 0.55 },
-    }).addTo(twinMap);
-
-    const initPeak = LAYERS.offline_snapshot?.peak_flow ?? 48.74;
-    // 展平主干流坐标用于播放时沿河道推进汇流波前光点
-    mainstemCoordsFlat = [];
-    const msGeom = LAYERS.mainstem?.features?.[0]?.geometry?.coordinates;
-    if (msGeom) {
-      const walk = (arr) => {
-        if (typeof arr[0] === "number") mainstemCoordsFlat.push([arr[1], arr[0]]);
-        else arr.forEach(walk);
-      };
-      walk(msGeom);
-      // 按纬度从高到低排序（上游梁平 -> 下游长寿入江口）
-      mainstemCoordsFlat.sort((a, b) => b[0] - a[0]);
-    }
-
-    // 洪峰水波外晕层（流量增大时同步变宽显影）
-    twinMainstemGlow = L.geoJSON(LAYERS.mainstem, {
-      style: { color: flowColor(initPeak), weight: 12, opacity: 0.22 },
-      interactive: false,
-    }).addTo(twinMap);
-
-    twinMainstem = L.geoJSON(LAYERS.mainstem, {
-      style: { color: flowColor(initPeak), weight: 5.5, opacity: 0.96 },
-      onEachFeature: (_f, lyr) => {
-        lyr.bindTooltip(`龙溪河主干流 ${initPeak.toFixed(2)} m³/s`, { sticky: true });
-        lyr.on("click", (ev) => handleRiverClick(ev.latlng));
-      },
-    }).addTo(twinMap);
-
-    // 顺流推进水纹虚线层（播放时沿河道向下游流动）
-    twinFlowStreak = L.geoJSON(LAYERS.mainstem, {
-      style: { color: "#e0f2fe", weight: 2.2, opacity: 0.85, dashArray: "8 14", dashOffset: "0" },
-      interactive: false,
-    }).addTo(twinMap);
-
-    // 汇流波前移动光点（播放时沿河道从上游梁平推进到入江口）
-    const startPt = mainstemCoordsFlat[0] || [30.57, 107.67];
-    floodWaveDot = L.circleMarker(startPt, {
-      radius: 8,
-      fillColor: "#c7f951",
-      color: "#0f172a",
-      weight: 2.5,
-      fillOpacity: 0.95,
-    }).addTo(twinMap);
-    floodWaveDot.bindTooltip("72h 洪波演进前锋", { direction: "right", offset: [10, 0] });
-
-    const stations = L.geoJSON(LAYERS.stations, {
-      pointToLayer: (_f, ll) =>
-        L.circleMarker(ll, { radius: 7, fillColor: "#f59e0b", color: "#ffffff", weight: 2, fillOpacity: 0.96 }),
-      onEachFeature: (feat, lyr) => {
-        const p = feat.properties;
-        const flowTxt = p.flow_m3s != null ? `${p.flow_m3s} m³/s` : "水位监测站";
-        const wlTxt = p.water_level_m != null ? `${p.water_level_m} m` : "—";
-        const warnTxt = p.warning_level_m != null ? `${p.warning_level_m} m` : "—";
-        lyr.bindPopup(`
-          <div style="min-width:210px;font-size:13px;line-height:1.6;">
-            <strong style="font-size:14px;">${p.station_name}</strong>
-            <span style="float:right;opacity:0.75;font-size:12px;">${p.district}</span>
-            <div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--color-rule);">
-              <div>站类：${p.station_type}</div>
-              <div>最新水位：<b>${wlTxt}</b>（警戒 ${warnTxt}）</div>
-              <div>实测流量：<b>${flowTxt}</b></div>
-              <div style="opacity:0.7;font-size:11px;margin-top:4px;">观测时间：${p.latest_time || "出口控制点"}</div>
-            </div>
-          </div>
-        `);
-        lyr.bindTooltip(p.station_name, { direction: "top", offset: [0, -7] });
-      },
-    }).addTo(twinMap);
-
-    L.control
-      .layers(
-        { 暗夜制图底图: twinDarkTile, 高德矢量底图: twinLightTile, 高德卫星影像: satTile, OpenStreetMap: osmTile },
-        { 龙溪河流域边界: twinWatershed, 龙溪河主干流: twinMainstem, 支流水系: tributaries, 重庆水文站: stations },
-        { collapsed: true }
-      )
-      .addTo(twinMap);
-
-    twinMap.fitBounds(twinWatershed.getBounds(), { padding: [26, 26] });
-  }
-
-  function styleRiver(flowVal, suffix = "", rainVal = 0, stepIdx = 0) {
-    if (!twinMainstem) return;
-    const c = flowColor(flowVal);
-    // 流量越大河道实时涨宽，洪峰光晕越强
-    const ratio = Math.min(1, Math.max(0, (flowVal - 40) / 1800));
-    const w = 4.6 + ratio * 6.4;
-    const glowW = 10 + ratio * 16;
-    const glowOp = 0.16 + ratio * 0.34;
-
-    twinMainstem.setStyle({ color: c, weight: w, opacity: 0.98 });
-    twinMainstem.eachLayer((l) => l.setTooltipContent(`龙溪河主干流 ${flowVal.toFixed(2)} m³/s${suffix}`));
-
-    if (twinMainstemGlow) {
-      twinMainstemGlow.setStyle({ color: c, weight: glowW, opacity: glowOp });
-    }
-    if (twinFlowStreak) {
-      twinFlowStreak.setStyle({
-        dashOffset: String(-(stepIdx * 10)),
-        opacity: flowVal > 120 ? 0.92 : 0.65,
-      });
-    }
-    // 流域多边形按当前小时雨强动态叠加雨云着色
-    if (twinWatershed) {
-      const rainRatio = Math.min(1, rainVal / 18);
-      twinWatershed.setStyle({
-        fillColor: rainVal > 5 ? "#2563eb" : "#38bdf8",
-        fillOpacity: 0.08 + rainRatio * 0.38,
-        weight: rainVal > 1 ? 3.0 : 2.2,
-      });
-    }
-    // 汇流波前光点沿主干流自上游推进至下游
-    if (floodWaveDot && mainstemCoordsFlat.length > 1) {
-      const total = Math.max(1, state.hydrograph.length - 1);
-      const ptIdx = Math.min(mainstemCoordsFlat.length - 1, Math.floor((stepIdx / total) * (mainstemCoordsFlat.length - 1)));
-      floodWaveDot.setLatLng(mainstemCoordsFlat[ptIdx]);
-      floodWaveDot.setStyle({
-        radius: 6 + ratio * 6,
-        fillColor: flowVal > 2000 ? "#ef4444" : flowVal >= 500 ? "#c7f951" : "#38bdf8",
-      });
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // 4. 看板数值、SVG 双轴过程线与 72h 播放控制
-  // -------------------------------------------------------------------------
-  function renderForecast(fc) {
-    if (!fc) return;
-    const pf = Number(fc.peak_flow);
-    const el = document.getElementById("heroPeakFlow");
-    el.innerHTML = `${pf.toFixed(2)}<span class="unit">m³/s</span>`;
-    el.className = `peak-figure num ${flowClass(pf)}`;
-
-    document.getElementById("heroCi").textContent = `[${Number(fc.ci_lower).toFixed(2)}, ${Number(fc.ci_upper).toFixed(2)}] m³/s`;
-    document.getElementById("heroLevel").textContent = fc.flow_level || flowLevelText(pf);
-    document.getElementById("heroPeakTime").textContent = (fc.peak_time || "—").slice(5, 16);
-    document.getElementById("heroRain").textContent = `${Number(fc.total_rain_mm || 0).toFixed(2)} mm`;
-    document.getElementById("heroScenario").textContent = scenarioName(fc.scenario_name);
-
-    styleRiver(pf);
-    if (Array.isArray(fc.hydrograph) && fc.hydrograph.length > 0) {
-      state.hydrograph = fc.hydrograph;
-      renderHydroSvg("mainChart", fc.hydrograph, pf);
-      setupTimeline(fc.hydrograph);
-    }
-  }
-
-  function renderHydroSvg(containerId, hydro, peakFlow, activeIdx = -1) {
-    const box = document.getElementById(containerId);
-    if (!box || !hydro || !hydro.length) return;
-    const isWide = containerId === "mainChart" || containerId === "modalChart";
-    const W = isWide ? 720 : 380;
-    const H = isWide ? 236 : 176;
-    const padL = 52, padR = 56, padT = 22, padB = 30;
-    const pw = W - padL - padR, ph = H - padT - padB;
-    const flows = hydro.map((d) => Number(d.flow_m3s));
-    const rains = hydro.map((d) => Number(d.rain_mm));
-    const maxQ = Math.max(Math.max(...flows) * 1.16, 65);
-    const minQ = Math.min(Math.min(...flows) * 0.9, 0);
-    const maxR = Math.max(Math.max(...rains) * 1.25, 2.0);
-    const n = hydro.length;
-
-    const xAt = (i) => padL + (i / Math.max(1, n - 1)) * pw;
-    const yQ = (q) => padT + ph - ((q - minQ) / Math.max(1e-6, maxQ - minQ)) * ph;
-    const barH = (r) => (r / maxR) * (ph * 0.42);
-    const stroke = flowColor(peakFlow);
-    const muted = cssVar("--color-muted") || "#94a3b8";
-    const rule = cssVar("--color-rule") || "#334155";
-    const rainFill = cssVar("--flood-low") || "#38bdf8";
-    const accent = cssVar("--color-accent") || "#c7f951";
-
-    const pts = flows.map((q, i) => `${xAt(i).toFixed(1)},${yQ(q).toFixed(1)}`).join(" ");
-    const area = `${padL},${padT + ph} ${pts} ${(padL + pw).toFixed(1)},${padT + ph}`;
-    const bw = Math.max(3, pw / n - 1.5);
-    const bars = rains
-      .map((r, i) => (r > 0 ? `<rect x="${(xAt(i) - bw / 2).toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${barH(r).toFixed(1)}" fill="${rainFill}" opacity="${i === activeIdx ? "1" : "0.55"}"/>` : ""))
-      .join("");
-
-    const peakIdx = flows.indexOf(Math.max(...flows));
-    const px = xAt(peakIdx).toFixed(1);
-    const py = yQ(flows[peakIdx]).toFixed(1);
-
-    let cursorSvg = "";
-    if (activeIdx >= 0 && activeIdx < n) {
-      const cx = xAt(activeIdx).toFixed(1);
-      const cy = yQ(flows[activeIdx]).toFixed(1);
-      cursorSvg = `
-        <line x1="${cx}" y1="${padT}" x2="${cx}" y2="${padT + ph}" stroke="${accent}" stroke-width="1.8" stroke-dasharray="4 3"/>
-        <circle cx="${cx}" cy="${cy}" r="5.5" fill="${accent}" stroke="var(--color-paper)" stroke-width="2"/>
-      `;
-    }
-
-    const tickPositions = isWide
-      ? [0, Math.floor(n / 5), Math.floor((2 * n) / 5), Math.floor((3 * n) / 5), Math.floor((4 * n) / 5), n - 1]
-      : [0, Math.floor(n / 3), Math.floor((2 * n) / 3), n - 1];
-    const ticks = tickPositions
-      .map((i) => `<text x="${xAt(i).toFixed(1)}" y="${H - 10}" font-size="11" fill="${muted}" text-anchor="middle">${hydro[i].time.slice(5, 13)}h</text>`)
-      .join("");
-
-    box.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-        <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + ph}" stroke="${rule}"/>
-        <line x1="${padL}" y1="${padT + ph}" x2="${padL + pw}" y2="${padT + ph}" stroke="${rule}"/>
-        <line x1="${padL}" y1="${(padT + ph / 2).toFixed(1)}" x2="${padL + pw}" y2="${(padT + ph / 2).toFixed(1)}" stroke="${rule}" stroke-dasharray="4 4"/>
-        ${bars}
-        <polygon points="${area}" fill="${stroke}" opacity="0.16"/>
-        <polyline points="${pts}" fill="none" stroke="${stroke}" stroke-width="2.4"/>
-        <circle cx="${px}" cy="${py}" r="4.5" fill="${stroke}" stroke="var(--color-paper)" stroke-width="1.8"/>
-        <text x="${Math.min(W - 110, Number(px) + 9)}" y="${Math.max(padT + 14, Number(py) - 7)}" font-size="12" font-weight="500" fill="${stroke}">洪峰 ${flows[peakIdx].toFixed(1)} m³/s</text>
-        ${cursorSvg}
-        <text x="${padL - 8}" y="${padT + 9}" font-size="11" fill="${muted}" text-anchor="end">${maxQ.toFixed(0)}</text>
-        <text x="${padL - 8}" y="${(padT + ph / 2 + 4).toFixed(1)}" font-size="11" fill="${muted}" text-anchor="end">${((maxQ + minQ) / 2).toFixed(0)}</text>
-        <text x="${padL - 8}" y="${padT + ph}" font-size="11" fill="${muted}" text-anchor="end">${minQ.toFixed(0)}</text>
-        <text x="${padL + pw + 8}" y="${padT + 9}" font-size="11" fill="${rainFill}">0</text>
-        <text x="${padL + pw + 8}" y="${(padT + ph * 0.44).toFixed(1)}" font-size="11" fill="${rainFill}">${maxR.toFixed(1)}mm</text>
-        ${ticks}
-      </svg>
-    `;
-  }
-
-  function setupTimeline(hydro) {
-    stopPlay();
-    const slider = document.getElementById("timelineSlider");
-    slider.max = Math.max(0, hydro.length - 1);
-    slider.value = 0;
-    state.playIdx = 0;
-    applyStep(0);
-  }
-
-  function applyStep(idx) {
-    const pt = state.hydrograph[idx];
-    if (!pt) return;
-    state.playIdx = idx;
-    document.getElementById("timelineSlider").value = idx;
-
-    const maxR = Math.max(2, ...state.hydrograph.map((d) => Number(d.rain_mm)));
-    const maxQ = Math.max(100, ...state.hydrograph.map((d) => Number(d.flow_m3s)));
-    const rVal = Number(pt.rain_mm);
-    const qVal = Number(pt.flow_m3s);
-
-    // 同步更新地图顶部醒目大字遥测浮窗 + 进度条
-    document.getElementById("hudTime").textContent = pt.time.slice(5, 16);
-    document.getElementById("hudRain").innerHTML = `${rVal.toFixed(2)}<span class="hud-u">mm/h</span>`;
-    const flowEl = document.getElementById("hudFlow");
-    flowEl.innerHTML = `${qVal.toFixed(2)}<span class="hud-u">m³/s</span>`;
-    flowEl.className = `hud-v num ${flowClass(qVal)}`;
-
-    const rainBar = document.getElementById("hudRainBar");
-    const flowBar = document.getElementById("hudFlowBar");
-    if (rainBar) rainBar.style.width = `${Math.min(100, (rVal / maxR) * 100).toFixed(1)}%`;
-    if (flowBar) {
-      flowBar.style.width = `${Math.min(100, (qVal / maxQ) * 100).toFixed(1)}%`;
-      flowBar.style.backgroundColor = flowColor(qVal);
-    }
-
-    document.getElementById("timelineReadout").textContent =
-      `第 ${idx + 1} / ${state.hydrograph.length} 小时`;
-
-    // 同步驱动地图河道涨宽/雨云/洪波前锋与右侧过程线游标
-    styleRiver(qVal, ` (${pt.time.slice(5, 16)})`, rVal, idx);
-    renderHydroSvg("mainChart", state.hydrograph, maxQ, idx);
-  }
-
-  function stopPlay() {
-    if (state.playTimer) {
-      clearInterval(state.playTimer);
-      state.playTimer = null;
-      document.getElementById("playBtnText").textContent = "播放 72h 演进";
-    }
-  }
-
-  function togglePlay() {
-    if (!state.hydrograph.length) return;
-    if (state.playTimer) {
-      stopPlay();
-      return;
-    }
-    document.getElementById("playBtnText").textContent = "暂停演进";
-    state.playTimer = setInterval(() => {
-      applyStep((state.playIdx + 1) % state.hydrograph.length);
-    }, 320);
-  }
-
-  // -------------------------------------------------------------------------
-  // 5. 历史记录列表与详情弹窗
-  // -------------------------------------------------------------------------
-  function renderRecords() {
-    const box = document.getElementById("recordList");
-    if (state.activeTab === "runs") {
-      if (!state.runs.length) {
-        box.innerHTML = `<div class="record-sub" style="padding:12px 0;">暂无历史记录（离线快照模式）</div>`;
-        return;
-      }
-      box.innerHTML = state.runs
-        .map(
-          (r, i) => `
-          <div class="record-row">
-            <div class="record-main">
-              <div class="record-title num">#${r.run_id}  ${Number(r.peak_flow).toFixed(2)} m³/s</div>
-              <div class="record-sub">${scenarioName(r.scenario_name)} · CI [${Number(r.ci_lower).toFixed(1)}, ${Number(r.ci_upper).toFixed(1)}]</div>
-            </div>
-            <button class="btn-sm" type="button" data-run-idx="${i}">查看详情</button>
-          </div>`
-        )
-        .join("");
-
-      box.querySelectorAll("[data-run-idx]").forEach((btn) => {
-        btn.addEventListener("click", () => openDetailModal(state.runs[Number(btn.dataset.runIdx)]));
-      });
-    } else {
-      if (!state.observations.length) {
-        box.innerHTML = `<div class="record-sub" style="padding:12px 0;">离线模式或暂无实测记录</div>`;
-        return;
-      }
-      box.innerHTML = state.observations
-        .slice(0, 12)
-        .map(
-          (o) => `
-          <div class="record-row">
-            <div class="record-main">
-              <div class="record-title">${o.station_name}（${o.district || ""}） 水位 ${o.water_level_m ?? "—"} m</div>
-              <div class="record-sub">流量 ${o.flow_m3s != null ? o.flow_m3s + " m³/s" : "仅测水位"} · ${o.obs_time}</div>
-            </div>
-          </div>`
-        )
-        .join("");
-    }
-  }
-
-  function openDetailModal(run) {
-    if (!run) return;
-    renderForecast(run);
-    document.getElementById("modalTitle").textContent = `龙溪河洪峰孪生计算详情 — Run #${run.run_id || "快照"} (${scenarioName(run.scenario_name)})`;
-    document.getElementById("modalKpis").innerHTML = `
-      <div class="kv-cell"><span class="kv-k">预报洪峰</span><span class="kv-v num">${Number(run.peak_flow).toFixed(2)} m³/s</span></div>
-      <div class="kv-cell"><span class="kv-k">±10% 置信区间</span><span class="kv-v num">[${Number(run.ci_lower).toFixed(2)}, ${Number(run.ci_upper).toFixed(2)}]</span></div>
-      <div class="kv-cell"><span class="kv-k">峰现时间</span><span class="kv-v num">${run.peak_time}</span></div>
-      <div class="kv-cell"><span class="kv-k">面雨量 / CN</span><span class="kv-v num">${run.total_rain_mm ?? "—"} mm / ${run.cn_used ?? "70.01"}</span></div>
-    `;
-    renderHydroSvg("modalChart", run.hydrograph || [], Number(run.peak_flow));
-
-    const rows = (state.observations || [])
-      .filter((o) => o.flow_m3s != null)
-      .slice(0, 6)
-      .map((o) => `<tr><td>${o.station_name}</td><td class="num">${o.obs_time}</td><td class="num">${o.water_level_m}</td><td class="num"><b>${o.flow_m3s}</b></td><td>${o.water_trend || "—"}</td></tr>`)
-      .join("");
-    document.getElementById("modalObsBody").innerHTML = rows || `<tr><td colspan="5">暂无实测流量数据</td></tr>`;
-    document.getElementById("detailModal").classList.add("is-open");
-  }
-
-  // -------------------------------------------------------------------------
-  // 6. FastAPI 联调逻辑
-  // -------------------------------------------------------------------------
-  async function loadAllData() {
+  async function request(url, body) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
     try {
-      await apiFetch("/api/health");
-      setStatus(true, "服务在线");
-
-      const rv = await apiFetch("/api/rivers");
-      const river = (rv.rivers || [])[0];
-      if (river?.latest_forecast) {
-        renderForecast(river.latest_forecast);
-      }
-      const hist = await apiFetch(`/api/rivers/${RIVER_ID}/history?limit=15`);
-      state.runs = hist.forecast_runs || [];
-      state.observations = hist.flow_observations || [];
-      renderRecords();
-    } catch (_err) {
-      setStatus(false, "服务离线");
-      if (LAYERS.offline_snapshot) {
-        renderForecast(LAYERS.offline_snapshot);
-      }
-      renderRecords();
-    }
-  }
-
-  async function handleRiverClick(latlng) {
-    if (state.online) {
-      try {
-        const hist = await apiFetch(`/api/rivers/${RIVER_ID}/history?limit=10`);
-        state.runs = hist.forecast_runs || [];
-        state.observations = hist.flow_observations || [];
-        renderRecords();
-      } catch (_e) {
-        setStatus(false, "服务离线");
-      }
-    }
-
-    const rowsHtml = state.runs.length
-      ? state.runs
-          .slice(0, 5)
-          .map(
-            (r) =>
-              `<tr><td>#${r.run_id}</td><td>${scenarioName(r.scenario_name)}</td><td class="num"><b style="color:${flowColor(r.peak_flow)}">${Number(r.peak_flow).toFixed(1)}</b></td><td class="num">[${Number(r.ci_lower).toFixed(0)}, ${Number(r.ci_upper).toFixed(0)}]</td></tr>`
-          )
-          .join("")
-      : `<tr><td colspan="4">离线快照：${LAYERS.offline_snapshot?.peak_flow ?? "—"} m³/s</td></tr>`;
-
-    const html = `
-      <div style="min-width:305px;font-size:12px;">
-        <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-          <strong style="font-size:14px;">龙溪河 (F4B00000000L)</strong>
-          <span style="opacity:0.75;">3447.58 km²</span>
-        </div>
-        <table class="data-table" style="margin-bottom:10px;font-size:12px;">
-          <thead><tr><th>ID</th><th>情景</th><th>洪峰</th><th>±10% CI</th></tr></thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-        <button id="popupDetailBtn" class="btn-primary" type="button" style="width:100%;min-height:36px;font-size:13px;">查看详情与 72h 过程线</button>
-      </div>
-    `;
-
-    L.popup({ maxWidth: 360 }).setLatLng(latlng).setContent(html).openOn(twinMap);
-    setTimeout(() => {
-      const b = document.getElementById("popupDetailBtn");
-      if (b) {
-        b.addEventListener("click", () => {
-          twinMap.closePopup();
-          openDetailModal(state.runs[0] || LAYERS.offline_snapshot);
-        });
-      }
-    }, 40);
-  }
-
-  async function handleCompute() {
-    const btn = document.getElementById("btnTriggerCalc");
-    const errEl = document.getElementById("formError");
-    errEl.classList.remove("is-visible");
-
-    const scenario = document.getElementById("scenarioSelect").value;
-    const cnRaw = document.getElementById("inputCn").value.trim();
-    const kRaw = document.getElementById("inputLagK").value.trim();
-    const payload = { river_id: RIVER_ID, scenario_name: scenario };
-    if (cnRaw !== "") payload.cn = Number(cnRaw);
-    if (kRaw !== "") payload.lag_k_hours = Number(kRaw);
-
-    btn.disabled = true;
-    btn.querySelector("span").textContent = "正在计算产汇流与 ±10% 扰动...";
-    try {
-      const res = await apiFetch("/api/peakflow", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      setStatus(true, "服务在线");
-      renderForecast(res);
-      showToast(`计算完成：Run #${res.run_id} 洪峰 ${res.peak_flow} m³/s，已写入 SQLite`);
-      const hist = await apiFetch(`/api/rivers/${RIVER_ID}/history?limit=15`);
-      state.runs = hist.forecast_runs || [];
-      renderRecords();
-    } catch (err) {
-      if (err.status === 400 || err.status === 404) {
-        errEl.textContent = `参数校验失败 (${err.status})：${err.message}`;
-        errEl.classList.add("is-visible");
-        showToast(errEl.textContent, true);
-      } else {
-        setStatus(false, "服务离线");
-        showToast("后端服务不可达，请先启动 uvicorn api.app:app --port 8088", true);
-      }
+      const options = {signal: controller.signal, cache: 'no-store'};
+      if (body) Object.assign(options, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      const response = await fetch(url, options);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await response.json();
     } finally {
-      btn.disabled = false;
-      btn.querySelector("span").textContent = "触发洪峰孪生计算";
+      clearTimeout(timeout);
     }
   }
-
-  // -------------------------------------------------------------------------
-  // 7. 暗/亮双主题同步切换（Vantage Dark <-> UI/UX Pro Max Light）
-  // -------------------------------------------------------------------------
-  function toggleTheme() {
-    state.theme = state.theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = state.theme === "light" ? "light" : "";
-    document.getElementById("themeLabel").textContent = state.theme === "light" ? "暗夜观测" : "浅色制图";
-
-    if (twinMap) {
-      if (state.theme === "light") {
-        if (twinMap.hasLayer(twinDarkTile)) twinMap.removeLayer(twinDarkTile);
-        twinLightTile.addTo(twinMap);
-        if (flightMap && flightMap.hasLayer(flightDarkTile)) flightMap.removeLayer(flightDarkTile);
-        if (flightMap) flightLightTile.addTo(flightMap);
-      } else {
-        if (twinMap.hasLayer(twinLightTile)) twinMap.removeLayer(twinLightTile);
-        twinDarkTile.addTo(twinMap);
-        if (flightMap && flightMap.hasLayer(flightLightTile)) flightMap.removeLayer(flightLightTile);
-        if (flightMap) flightDarkTile.addTo(flightMap);
+  function connection(ok) {
+    online = ok;
+    $('status').classList.toggle('online', ok);
+    $('status').textContent = ok ? '服务在线' : '离线快照';
+    $('banner').hidden = ok;
+    $('banner').textContent = ok ? '' : '后端不可用，当前使用缓存数据和本地模型，离线计算不入库。点击「离线快照」重新连接。';
+  }
+  async function connect() {
+    if (location.protocol === 'file:') { connection(false); return; }
+    if ($('status').disabled || $('compute').disabled) return;
+    $('status').disabled = true;
+    const path = `/api/rivers/${riverId}`;
+    try {
+      const [list, history, weather] = await Promise.all([
+        request('/api/rivers'), request(`${path}/history?limit=200`), request(`${path}/weather`)
+      ]);
+      const river = list.rivers.find(r => r.river_id === riverId);
+      if (!river || !Array.isArray(history.forecast_runs) || !Array.isArray(history.flow_observations) || !weather.stations?.length) {
+        throw new Error('流域数据不完整');
       }
+      data = {river, history, weather};
+    } catch {
+      connection(false);
+      return;
+    } finally {
+      $('status').disabled = false;
     }
-    if (state.hydrograph.length) {
-      renderHydroSvg("mainChart", state.hydrograph, Math.max(...state.hydrograph.map((d) => d.flow_m3s)));
-    }
+    heatRequest++;
+    heatCache = draftRun = null;
+    connection(true);
+    map?.setObservations(data.history.flow_observations);
+    renderWorkspace();
   }
-
-  // -------------------------------------------------------------------------
-  // 启动
-  // -------------------------------------------------------------------------
-  document.addEventListener("DOMContentLoaded", () => {
-    initTerrainPointCloud();
-    initFlightMap();
-    initTwinMap();
-    loadAllData();
-    if (new URLSearchParams(window.location.search).get("view") === "workbench") {
-      document.getElementById("workbench")?.scrollIntoView({ behavior: "instant" });
-      setTimeout(() => twinMap && twinMap.invalidateSize(), 200);
-    }
-
-    document.getElementById("btnThemeToggle").addEventListener("click", toggleTheme);
-    document.getElementById("btnRetryApi").addEventListener("click", loadAllData);
-    document.getElementById("btnTriggerCalc").addEventListener("click", handleCompute);
-    document.getElementById("btnPlayTimeline").addEventListener("click", togglePlay);
-    document.getElementById("btnQuickStormPlay").addEventListener("click", async () => {
-      document.getElementById("scenarioSelect").value = "design_storm_100mm";
-      document.getElementById("inputCn").value = "";
-      document.getElementById("inputLagK").value = "";
-      await handleCompute();
-      if (!state.playTimer) togglePlay();
-    });
-    document.getElementById("timelineSlider").addEventListener("input", (e) => {
-      stopPlay();
-      applyStep(Number(e.target.value));
-    });
-    document.getElementById("btnFitBasin").addEventListener("click", () => {
-      if (twinMap && twinWatershed) twinMap.fitBounds(twinWatershed.getBounds(), { padding: [26, 26] });
-    });
-
-    document.getElementById("tabRuns").addEventListener("click", () => {
-      state.activeTab = "runs";
-      document.getElementById("tabRuns").classList.add("is-active");
-      document.getElementById("tabObs").classList.remove("is-active");
-      renderRecords();
-    });
-    document.getElementById("tabObs").addEventListener("click", () => {
-      state.activeTab = "obs";
-      document.getElementById("tabObs").classList.add("is-active");
-      document.getElementById("tabRuns").classList.remove("is-active");
-      renderRecords();
-    });
-
-    document.getElementById("modalCloseBtn").addEventListener("click", () => {
-      document.getElementById("detailModal").classList.remove("is-open");
-    });
-    document.getElementById("detailModal").addEventListener("click", (e) => {
-      if (e.target.id === "detailModal") e.currentTarget.classList.remove("is-open");
-    });
-
-    setInterval(async () => {
+  async function compute(p) {
+    if ($('compute').disabled) return;
+    const previous = current, from = workspace;
+    let result, message = '已在本地计算，未写入数据库';
+    if (online) {
+      $('compute').disabled = $('custom').disabled = true;
       try {
-        await apiFetch("/api/health");
-        if (!state.online) setStatus(true, "服务在线");
-      } catch (_e) {
-        if (state.online) setStatus(false, "服务离线");
+        const {river_id, scenario_name, cn, lag_k_hours, baseflow_m3s} = p;
+        const body = {river_id, scenario_name, cn, lag_k_hours, baseflow_m3s};
+        if (!Object.hasOwn(names, scenario_name)) Object.assign(body, {rainfall_mm: p.rainfall_mm, timestamps: p.timestamps});
+        const saved = await request('/api/peakflow', body);
+        if (!saved.hydrograph?.length) throw new Error('缺少过程线');
+        result = saved;
+        data.history.forecast_runs.unshift(result);
+        message = '计算完成，记录已入库';
+      } catch {
+        connection(false);
+        message = '已切换本地计算，入库状态待重连后核实';
+      } finally {
+        $('compute').disabled = $('custom').disabled = false;
       }
-    }, 15000);
-  });
+    }
+    if (previous === current && workspace === from && (from !== 'studio' || draft === p.rainfall_mm)) {
+      if (result) activate(runOptions(result,p.baseflow_m3s), '已入库', result);
+      else activate(p, '本地计算');
+    } else if (workspace === 'diagnosis') drawLedger();
+    toast(message);
+  }
+
+  $('status').onclick = connect;
+  map?.setObservations(data.history.flow_observations);
+  activate(preset(design), '情景预览');
+  resize();
+  connect();
 })();

@@ -98,7 +98,7 @@ def add_cover(doc: Document, course_name: str, report_title: str, subtitle: str,
         ("开源代码仓库", "https://github.com/xpc10178-svg/longxi-river-twin"),
         ("报告侧重", focus_note),
         ("学生姓名 / 学号", "____________________ / ____________________"),
-        ("完成日期", "2026 年 12 月 11 日"),
+        ("完成日期", "2026 年 12 月 13 日"),
     ]
     tbl = doc.add_table(rows=len(info_rows), cols=2)
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -364,19 +364,23 @@ def build_report_digital_twin_basin():
     )
     add_figure(doc, "09_任务4.1_QGIS分级设色与时间管理器.png", "图 8  QGIS 工程分级设色、测站标注与 Temporal Controller 72 小时动态演进界面")
 
-    add_h2(doc, "4.2 高颜值 Web 数字孪生观测台与动态交互")
+    add_h2(doc, "4.2 新版全屏级数字孪生智控平台与多维交互")
     add_para(
         doc,
-        "在 Leaflet 空间图层架构之上，融合 Hallmark（Vantage 暗夜观测台主题）、UI/UX Pro Max（浅色水文制图双主题）、Archify（交互架构图）与滚动飞行巡航理念，构建了全功能 Web 数字孪生系统并部署至云端 24 小时在线（https://longxi-river-twin.onrender.com/）。首屏呈现龙溪河三维地形点云实时激光扫掠；向下滚动驱动地图沿梁平和林 → 垫江普顺 → 狮子滩/但渡 → 全流域平滑飞行；下方指挥台支持大字号洪峰与 ±10% 置信区间展示、点击河道查询历史与双轴过程线、切换暴雨情景实时触发计算，以及「暴雨涨水演示」四重动态联动（地图大字遥测浮窗、流域雨云覆层、主干流涨宽奔涌波晕、汇流波前光点与 720px 宽屏过程线同步扫描游标）。",
+        "在 Leaflet 矢量图层架构之上，系统深度融合 GitHub 开源前端与空间制图设计规范（impeccable、frontend-design、dashboard-design、echarts-viz、maplibre-cartography、web-design-guidelines 等），使用 Apache ECharts 5 与本地离线打包资源，全新重构为满屏级「龙溪河数字孪生智控平台」并 24 小时在线部署（https://longxi-river-twin.onrender.com/）。平台采用暗夜水文 / 浅色高德双主题与三工作区 App-Shell 架构：",
     )
-    add_figure(doc, "10_任务4.3_高颜值前端_三维点云首屏.png", "图 9  龙溪河数字孪生观测台首屏（三维流域高程点云实时扫掠与核心指标）")
-    add_figure(doc, "11_任务4.3_高颜值前端_洪峰孪生工作台.png", "图 10  龙溪河洪峰流量实时孪生指挥台（地图大字遥测浮窗、三档分级图例、宽屏双轴过程线与历史台账）")
+    add_bullet(doc, "工作区一（GIS 态势与演进）：", "首屏集成 5 项核心指标条、三底图切换（暗夜水文 / 浅色高德 / 高德卫星影像）、6 断面一键飞行巡航、悬浮磨砂遥测 HUD、72h 多倍速演进播放器（1x/2x/4x + 一键「暴雨涨水演示」）、5 组暴雨情景触发与梁平/垫江/长寿沿岸预警，底部全宽 ECharts 双轴过程线同步展示 ±10% 置信包络阴影带与 500/2000 m³/s 预警参考线。")
+    add_bullet(doc, "工作区二（暴雨推演与水库调度）：", "提供交互式自定义暴雨设计器（总雨量 20–300 mm、历时 6–48 h、4 种雨型及柱图点击直调且严格总量守恒）、狮子滩水库（10.27 亿 m³）削峰调蓄推演模拟器（实时计算削峰量、削峰率与最大拦蓄洪量）以及 2–4 情景同屏叠加对比分析。")
+    add_bullet(doc, "工作区三（水情气象与敏感性诊断）：", "集成重庆水文 4 大实测站水位安全余量看板、MSN 4 站 72h 多要素气象对比矩阵（雨量 / 降水概率 / 气温 / 湿度 / 风速）、5×5 SCS-CN × 滞时 K 参数敏感性热力图、和林站 1.61% 率定档案，以及可筛选、可一键「加载演进」回放与导出 CSV/JSON 简报的数据台账。")
+    add_figure(doc, "10_任务4.3_新版前端_GIS态势与72h演进大屏.png", "图 9  新版龙溪河数字孪生智控平台首屏（GIS 态势大屏、72h 暴雨涨水演进、沿岸预警与双轴置信带过程线）")
+    add_figure(doc, "11_任务4.3_新版前端_暴雨设计与水库削峰工坊.png", "图 10  暴雨推演与水库调度工坊（自定义暴雨设计器、狮子滩水库削峰调蓄与多情景叠加对比）")
+    add_figure(doc, "15_任务4.3_新版前端_水情气象与敏感性诊断.png", "图 11  水情气象与敏感性诊断中心（4 站水位安全余量、MSN 72h 气象矩阵、5×5 参数敏感性热力图与数据台账）")
 
     add_h1(doc, "五、演示脚本、成果总结与学术诚信声明（权重 15%）")
     add_para(doc, "答辩或录屏时可按以下 3 分钟节奏流畅展示系统全部亮点：", bold_prefix="3 分钟演示分镜脚本：")
     add_bullet(doc, "0:00–0:45（数据与流域建模）：", "展示 QGIS 中 SAGA 提取的龙溪河边界与 3447.58 km²（+6.14%）核验结果、Temporal Controller 播放河道由浅蓝变深蓝动画，并展示 Navicat 中的 5 张规范化 SQLite 表。")
-    add_bullet(doc, "0:45–1:30（模型与 API）：", "展示 PyCharm 中和林站 1.61% 率定误差与 14 项 pytest 全绿通过，打开云端 /docs 接口文档展示 4 大端点与 400/404 校验。")
-    add_bullet(doc, "1:30–3:00（高颜值孪生前端与公网访问）：", "打开永久公网网址 https://longxi-river-twin.onrender.com/，演示三维点云首屏 → 滚动 4 航段流域飞行巡航 → 日/夜双主题切换 → 点击「暴雨涨水演示」展示实时计算入库与四重地图涨水动画 → 点击河道弹出历史与详情双轴图 → 打开 Archify 交互架构图收尾。")
+    add_bullet(doc, "0:45–1:30（模型与 API）：", "展示 PyCharm 中和林站 1.61% 率定误差与 14 项 pytest 全绿通过，打开云端 /docs 接口文档展示 6 大 REST 端点（含多站气象矩阵与 5×5 参数敏感性曲面）与 400/404 校验。")
+    add_bullet(doc, "1:30–3:00（新版三工作区数字孪生平台与公网访问）：", "打开永久公网网址 https://longxi-river-twin.onrender.com/，在「GIS 态势与演进」演示 6 断面飞行巡航、暗夜/浅色/卫星底图切换与「暴雨涨水演示」四重联动 → 切入「暴雨推演与水库调度」现场调整自定义暴雨与狮子滩水库削峰率 → 切入「水情气象与敏感性诊断」展示 4 站水位余量、MSN 气象曲线、5×5 参数热力图与 CSV 简报导出，最后打开 Archify 架构图收尾。")
     add_para(
         doc,
         "本人郑重承诺：本系统围绕重庆市龙溪河（F4B00000000L）独立完成 SAGA 流域提取、MSN 爬虫开发、重庆水文实测采集、SQLite 五表建库、SCS-CN 与纳什线性水库模型率定、FastAPI 服务封装、QGIS 符号化时间轴及前端二次开发全部工作，未与同水系同学共享率定参数、API 代码或前端修改逻辑。",
@@ -454,39 +458,45 @@ def build_report_smart_water_system():
             ["/api/health", "GET", "检测数据库连通性、河流数、运行记录数与服务器时间，驱动前端在线/离线徽标", "200 / 500"],
             ["/api/rivers", "GET", "返回龙溪河形态参数、5 个监测站坐标及最新 forecast_runs 洪峰、置信区间与过程线", "200 / 500"],
             ["/api/rivers/{river_id}/history", "GET", "联表返回历史孪生计算记录与重庆水文实测水情列表（支持 limit 1–200 分页）", "200 / 400 / 404"],
-            ["/api/peakflow", "POST", "接收情景名或自定义降雨/CN/K，调用 PeakFlowModel 实时计算并写入 SQLite 返回完整过程线", "200 / 400 / 404 / 500"],
+            ["/api/rivers/{river_id}/weather", "GET", "按监测站聚合返回 4 站 72h MSN 逐小时雨量、降水概率、气温、湿度与风速矩阵", "200 / 400 / 404"],
+            ["/api/peakflow", "POST", "接收 5 组预设情景或自定义降雨/CN/K，调用 PeakFlowModel 实时计算并写入 SQLite 返回完整过程线", "200 / 400 / 404 / 500"],
+            ["/api/sensitivity", "POST", "基于 PeakFlowModel 计算 5×5 SCS-CN × 滞时 K 参数敏感性曲面矩阵用于前端热力图诊断", "200 / 400 / 404"],
         ],
     )
     add_code_block(
         doc,
-        """# 自动化接口测试 tests/test_api.py + 模型单测全量执行：14 passed in 0.46s
+        """# 自动化接口测试 tests/test_api.py + 模型单测全量执行：14 passed in 0.50s
 # 代表性 curl 验证命令：
 curl.exe -s https://longxi-river-twin.onrender.com/api/health
 curl.exe -s https://longxi-river-twin.onrender.com/api/rivers
+curl.exe -s https://longxi-river-twin.onrender.com/api/rivers/F4B00000000L/weather
 curl.exe -X POST https://longxi-river-twin.onrender.com/api/peakflow -H "Content-Type: application/json" -d "{\\"river_id\\":\\"F4B00000000L\\",\\"scenario_name\\":\\"design_storm_100mm\\"}"
+curl.exe -X POST https://longxi-river-twin.onrender.com/api/sensitivity -H "Content-Type: application/json" -d "{\\"river_id\\":\\"F4B00000000L\\",\\"scenario_name\\":\\"design_storm_100mm\\"}"
 curl.exe -i -X POST https://longxi-river-twin.onrender.com/api/peakflow -H "Content-Type: application/json" -d "{\\"river_id\\":\\"F4B00000000L\\",\\"cn\\":150}"   # -> HTTP 400
 curl.exe -i https://longxi-river-twin.onrender.com/api/rivers/NOT_EXISTS/history   # -> HTTP 404""",
     )
-    add_figure(doc, "08_任务3.2_FastAPI_Swagger接口文档.png", "图 6  FastAPI 自动生成的 Swagger 交互式接口文档与 4 大端点测试界面")
+    add_figure(doc, "08_任务3.2_FastAPI_Swagger接口文档.png", "图 6  FastAPI 自动生成的 Swagger 交互式接口文档与 6 大 REST 端点测试界面")
 
-    add_h1(doc, "五、Web 前端二次开发集成与容错机制（前端集成与交互 · 20%）")
+    add_h1(doc, "五、Web 前端模块化重构集成与离线容错机制（前端集成与交互 · 20%）")
     add_para(
         doc,
-        "前端保留 qgis2web 离线矢量图层脚本加载模式（web/js/longxi_layers.js，保证 file:/// 本地直开亦无跨域报错），并综合运用 Hallmark（Vantage 主题 + sloplint 0 FAIL/0 REFLEX 质检）、UI/UX Pro Max（深水青浅色双主题切换）、Archify（交互架构页）及滚动驱动 GIS 飞行巡航完成全面二次开发（详尽修改位置记录于 docs/frontend_changes.md）：",
+        "前端保留离线矢量图层脚本（web/js/longxi_layers.js）并内置数据库离线快照（web/js/snapshot.js）与本地化打包的 Apache ECharts 5 / Leaflet 1.9.4 资源，按职责解耦为 model.js（水文产汇流与调蓄引擎）、map.js（GIS 制图与洪水波演进）、app.js（三工作区状态与图表控制）三个核心模块，实现在线实时联调与断网全功能离线计算的双模式无感降级：",
     )
     add_table(
         doc,
-        ["文件与核心函数", "二次开发功能实现说明", "对接 API / 容错机制"],
+        ["前端模块与核心能力", "工程化功能实现说明", "对接 API / 容错机制"],
         [
-            ["web/js/app.js · loadAllData()", "页面初始化检测服务在线状态、加载龙溪河最新洪峰、大字号看板、±10% 置信区间与历史列表", "GET /api/health + GET /api/rivers；断连时自动降级本地快照"],
-            ["web/js/app.js · handleRiverClick()", "点击地图龙溪河主干流异步拉取最近计算记录，在 Leaflet 弹窗展示列表并提供「查看详情」按钮", "GET /api/rivers/F4B00000000L/history"],
-            ["web/js/app.js · handleCompute()", "读取情景选择（MSN 实时 / 100mm / 180mm）与可选 CN/K 参数触发后端实时计算并刷新全页与地图设色", "POST /api/peakflow；收到 400 时在表单下方内联高亮报错"],
-            ["web/js/app.js · applyStep()", "72 小时动态演进播放，联动地图顶部大字遥测浮窗、流域雨云覆层、主干流涨宽奔涌波晕、波前光点及 720px 宽屏过程线游标", "纯前端逐小时演算驱动，含一键「暴雨涨水演示」"],
-            ["web/js/app.js · setStatus()", "每 15 秒心跳探测后端，不可达时切换红色「服务离线」徽标并展开非阻塞引导提示条，地图与快照照常浏览绝不白屏", "满足任务 4.2/4.3 异常处理与状态指示要求"],
+            ["web/js/model.js", "前端镜像 SCS-CN + 3 级纳什水库、±10% 置信包络、5×5 敏感性、4 雨型自定义暴雨（400 组总量守恒测试通过）与狮子滩水库削峰算法", "纯前端水文内核，断网时无缝接管推演与导出"],
+            ["web/js/map.js", "暗夜/浅色/卫星三底图切换、SAGA 流域/支流/主干流/测站图层管理、6 断面一键飞行巡航及 72h 降雨云层与洪水波动态演进", "消费 window.LONGXI_LAYERS，支持离线直开渲染"],
+            ["web/js/app.js · GIS 态势工作区", "5 项 KPI、遥测 HUD、1x/2x/4x 播放器与「暴雨涨水演示」、5 情景触发与 ECharts 双轴过程线（含 ±10% 置信阴影带与扫描游标）", "GET /api/health + /api/rivers + POST /api/peakflow"],
+            ["web/js/app.js · 推演与诊断工作区", "自定义暴雨可点击直调柱图、狮子滩水库削峰对比、2–4 情景叠加、4 站水位安全余量、MSN 72h 气象矩阵、5×5 热力图与 CSV/JSON 导出", "GET /api/rivers/{id}/weather + POST /api/sensitivity"],
+            ["离线容错与健康探测", "请求失败自动展示顶部非阻塞提示条与离线徽标，无缝加载 snapshot.js 快照与 model.js 本地计算，绝不白屏且无未捕获异常", "通过 Chrome 在线/离线双模式与 0 报错验证"],
         ],
     )
-    add_figure(doc, "11_任务4.3_高颜值前端_洪峰孪生工作台.png", "图 7  前后端联调在线状态下的两行对称孪生指挥台与 720px 宽屏双轴过程线")
-    add_figure(doc, "14_任务4.3_后端离线容错模式.png", "图 8  后端关闭/不可达时的离线容错状态（红色离线徽标 + 引导提示条 + 页面不白屏可继续浏览）")
+    add_figure(doc, "10_任务4.3_新版前端_GIS态势与72h演进大屏.png", "图 7  新版前后端联调在线状态下的 GIS 态势与 72h 演进指挥大屏")
+    add_figure(doc, "11_任务4.3_新版前端_暴雨设计与水库削峰工坊.png", "图 8  新版暴雨推演、狮子滩水库削峰调蓄与多情景叠加对比工作区")
+    add_figure(doc, "15_任务4.3_新版前端_水情气象与敏感性诊断.png", "图 9  新版水情安全余量、MSN 多站气象矩阵、5×5 参数敏感性热力图与数据台账")
+    add_figure(doc, "14_任务4.3_后端离线容错模式.png", "图 10  后端不可达时的离线容错模式（顶部非阻塞提示条 + 本地快照与本地水文模型照常可用）")
 
     add_h1(doc, "六、Git 工程规范、复现部署与云端上线（Git 与工程规范 · 10%）")
     add_para(

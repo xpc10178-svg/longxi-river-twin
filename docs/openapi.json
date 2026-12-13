@@ -120,6 +120,89 @@
           }
         }
       }
+    },
+    "/api/rivers/{river_id}/weather": {
+      "get": {
+        "summary": "获取各监测站 72 小时 MSN 气象预报矩阵",
+        "operationId": "get_river_weather_api_rivers__river_id__weather_get",
+        "parameters": [
+          {
+            "name": "river_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "River Id"
+            }
+          },
+          {
+            "name": "limit_hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 72,
+              "title": "Limit Hours"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sensitivity": {
+      "post": {
+        "summary": "计算 SCS-CN 与汇流滞时 K 的 5×5 参数敏感性曲面",
+        "operationId": "compute_sensitivity_api_sensitivity_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SensitivityRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -220,6 +303,75 @@
         },
         "type": "object",
         "title": "PeakFlowRequest"
+      },
+      "SensitivityRequest": {
+        "properties": {
+          "river_id": {
+            "type": "string",
+            "title": "River Id",
+            "description": "河流编码",
+            "default": "F4B00000000L"
+          },
+          "scenario_name": {
+            "type": "string",
+            "title": "Scenario Name",
+            "description": "降雨情景",
+            "default": "design_storm_100mm"
+          },
+          "rainfall_mm": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rainfall Mm",
+            "description": "可选：自定义逐小时降雨"
+          },
+          "cn_center": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cn Center",
+            "description": "中心 CN 值"
+          },
+          "lag_k_center": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lag K Center",
+            "description": "中心滞时 K"
+          },
+          "baseflow_m3s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseflow M3S",
+            "description": "基流"
+          }
+        },
+        "type": "object",
+        "title": "SensitivityRequest"
       },
       "ValidationError": {
         "properties": {
