@@ -94,7 +94,7 @@ def add_cover(doc: Document, course_name: str, report_title: str, subtitle: str,
     info_rows = [
         ("课程名称", f"《{course_name}》（智慧水利专业联合实践任务）"),
         ("分配河流", "重庆市龙溪河（附件2序号：17，河流编码：F4B00000000L）"),
-        ("在线演示网址", "https://longxi-river-twin.onrender.com/ （24小时公网可访问）"),
+        ("在线演示网址", "https://xpc10178-svg.github.io/longxi-river-twin/ （秒开主站）\nhttps://longxi-river-twin.onrender.com/ （全栈后端与 /docs 接口）"),
         ("开源代码仓库", "https://github.com/xpc10178-svg/longxi-river-twin"),
         ("报告侧重", focus_note),
         ("学生姓名 / 学号", "____________________ / ____________________"),
@@ -367,7 +367,7 @@ def build_report_digital_twin_basin():
     add_h2(doc, "4.2 新版全屏级数字孪生智控平台与多维交互")
     add_para(
         doc,
-        "在 Leaflet 矢量图层架构之上，系统深度融合 GitHub 开源前端与空间制图设计规范（impeccable、frontend-design、dashboard-design、echarts-viz、maplibre-cartography、web-design-guidelines 等），使用 Apache ECharts 5 与本地离线打包资源，全新重构为满屏级「龙溪河数字孪生智控平台」并 24 小时在线部署（https://longxi-river-twin.onrender.com/）。平台采用暗夜水文 / 浅色高德双主题与三工作区 App-Shell 架构：",
+        "在 Leaflet 矢量图层架构之上，系统深度融合 GitHub 开源前端与空间制图设计规范（impeccable、frontend-design、dashboard-design、echarts-viz、maplibre-cartography、web-design-guidelines 等），使用 Apache ECharts 5 与本地离线打包资源，全新重构为满屏级「龙溪河数字孪生智控平台」，并实现 GitHub Pages 静态秒开（https://xpc10178-svg.github.io/longxi-river-twin/）与 Render 容器云端全栈服务（https://longxi-river-twin.onrender.com/）双入口 24 小时在线部署。平台采用暗夜水文 / 浅色高德双主题与三工作区 App-Shell 架构：",
     )
     add_bullet(doc, "工作区一（GIS 态势与演进）：", "首屏集成 5 项核心指标条、三底图切换（暗夜水文 / 浅色高德 / 高德卫星影像）、6 断面一键飞行巡航、悬浮磨砂遥测 HUD、72h 多倍速演进播放器（1x/2x/4x + 一键「暴雨涨水演示」）、5 组暴雨情景触发与梁平/垫江/长寿沿岸预警，底部全宽 ECharts 双轴过程线同步展示 ±10% 置信包络阴影带与 500/2000 m³/s 预警参考线。")
     add_bullet(doc, "工作区二（暴雨推演与水库调度）：", "提供交互式自定义暴雨设计器（总雨量 20–300 mm、历时 6–48 h、4 种雨型及柱图点击直调且严格总量守恒）、狮子滩水库（10.27 亿 m³）削峰调蓄推演模拟器（实时计算削峰量、削峰率与最大拦蓄洪量）以及 2–4 情景同屏叠加对比分析。")
@@ -380,7 +380,7 @@ def build_report_digital_twin_basin():
     add_para(doc, "答辩或录屏时可按以下 3 分钟节奏流畅展示系统全部亮点：", bold_prefix="3 分钟演示分镜脚本：")
     add_bullet(doc, "0:00–0:45（数据与流域建模）：", "展示 QGIS 中 SAGA 提取的龙溪河边界与 3447.58 km²（+6.14%）核验结果、Temporal Controller 播放河道由浅蓝变深蓝动画，并展示 Navicat 中的 5 张规范化 SQLite 表。")
     add_bullet(doc, "0:45–1:30（模型与 API）：", "展示 PyCharm 中和林站 1.61% 率定误差与 14 项 pytest 全绿通过，打开云端 /docs 接口文档展示 6 大 REST 端点（含多站气象矩阵与 5×5 参数敏感性曲面）与 400/404 校验。")
-    add_bullet(doc, "1:30–3:00（新版三工作区数字孪生平台与公网访问）：", "打开永久公网网址 https://longxi-river-twin.onrender.com/，在「GIS 态势与演进」演示 6 断面飞行巡航、暗夜/浅色/卫星底图切换与「暴雨涨水演示」四重联动 → 切入「暴雨推演与水库调度」现场调整自定义暴雨与狮子滩水库削峰率 → 切入「水情气象与敏感性诊断」展示 4 站水位余量、MSN 气象曲线、5×5 参数热力图与 CSV 简报导出，最后打开 Archify 架构图收尾。")
+    add_bullet(doc, "1:30–3:00（新版三工作区数字孪生平台与公网访问）：", "打开秒开公网网址 https://xpc10178-svg.github.io/longxi-river-twin/（备用全栈入口 https://longxi-river-twin.onrender.com/v2/），在「GIS 态势与演进」演示 6 断面飞行巡航、暗夜/浅色/卫星底图切换与「暴雨涨水演示」四重联动 → 切入「暴雨推演与水库调度」现场调整自定义暴雨与狮子滩水库削峰率 → 切入「水情气象与敏感性诊断」展示 4 站水位余量、MSN 气象曲线、5×5 参数热力图与 CSV 简报导出，最后打开 Archify 架构图收尾。")
     add_para(
         doc,
         "本人郑重承诺：本系统围绕重庆市龙溪河（F4B00000000L）独立完成 SAGA 流域提取、MSN 爬虫开发、重庆水文实测采集、SQLite 五表建库、SCS-CN 与纳什线性水库模型率定、FastAPI 服务封装、QGIS 符号化时间轴及前端二次开发全部工作，未与同水系同学共享率定参数、API 代码或前端修改逻辑。",
@@ -504,7 +504,7 @@ curl.exe -i https://longxi-river-twin.onrender.com/api/rivers/NOT_EXISTS/history
         "项目按职责划分为 data/、db/、model/、api/、tests/、scripts/、qgis/、web/、docs/ 九大模块，配置 .gitignore 屏蔽大型中间栅格与缓存文件，保持清晰的 Conventional Commits 提交历史，完整源码已托管于 GitHub（https://github.com/xpc10178-svg/longxi-river-twin）。",
     )
     add_bullet(doc, "本地一键复现：", "仓库根目录提供 README.md、requirements.txt 与 Windows 双击启动脚本 启动龙溪河孪生系统.bat，执行 pip install -r requirements.txt 后双击即可启动 8088 端口服务并自动打开浏览器。")
-    add_bullet(doc, "Docker 容器化与 24 小时云端上线：", "编写多阶段轻量 Dockerfile（python:3.12-slim）与 render.yaml，成功部署至 Render 云端平台，获得永久公开访问网址 https://longxi-river-twin.onrender.com/（经实测 /、/api/health、/architecture.html、/docs 全部返回 HTTP 200），无需同一局域网、关掉本地电脑也可随时跨端演示。")
+    add_bullet(doc, "Docker 容器化与双入口 24 小时云端上线：", "编写多阶段轻量 Dockerfile（python:3.12-slim）与 render.yaml 部署至 Render 云端平台（https://longxi-river-twin.onrender.com/，提供全栈 API、SQLite 存储与 /docs 文档），同时配置 GitHub Actions 自动发布流水线（.github/workflows/pages.yml）将静态前端同步部署至 GitHub Pages（https://xpc10178-svg.github.io/longxi-river-twin/），实现 0 秒秒开永不休眠且自动跨站对接云端后端的工程级交付。")
     add_para(
         doc,
         "声明：本工程数据库脚本、模型模块、单元测试、FastAPI 接口、Docker 部署配置及前端全部 HTML/CSS/JS 二次开发代码均由本人围绕龙溪河独立完成并实测通过，严守课程学术诚信规范。",
