@@ -98,7 +98,7 @@ def add_cover(doc: Document, course_name: str, report_title: str, subtitle: str,
         ("开源代码仓库", "https://github.com/xpc10178-svg/longxi-river-twin"),
         ("报告侧重", focus_note),
         ("学生姓名 / 学号", "____________________ / ____________________"),
-        ("完成日期", "2026 年 12 月 13 日"),
+        ("完成日期", "2026 年 12 月 17 日"),
     ]
     tbl = doc.add_table(rows=len(info_rows), cols=2)
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -307,10 +307,10 @@ def build_report_digital_twin_basin():
     )
     add_figure(doc, "03_任务1.1_最长汇流路径比降与CN值计算.jpg", "图 3  基于 SAGA 河网拓扑的最长汇流路径、河道比降与面积加权 SCS-CN 值终端运行结果")
 
-    add_h2(doc, "2.2 MSN 72 小时逐小时天气预报爬虫（任务 1.2）")
+    add_h2(doc, "2.2 MSN 72 小时逐小时天气预报爬虫与实时自动更新（任务 1.2）")
     add_para(
         doc,
-        "针对龙溪河流域狭长、南北跨度近 100 km 的空间特征，独立编写了 scripts/step2_crawl_msn.py，分别抓取上游和林（梁平区）、中游普顺仁合（垫江县）、下游但渡（长寿区）及入江口 4 个控制点的 MSN 天气逐小时 JSON 接口（未来 72 小时），完整解析时间戳（UTC+8）、降雨量（mm）、降雨概率（%）、气温（℃）、相对湿度（%）、风速（km/h）与天气状况，输出任务书规定文件 data/msn_forecast_龙溪河.csv（4 站 × 72 h = 288 条明细）及按集水面积权重（0.25 / 0.35 / 0.25 / 0.15）合成的流域面平均 72 小时降雨序列，同步写入 SQLite 数据库 weather_forecasts 表。",
+        "针对龙溪河流域狭长、南北跨度近 100 km 的空间特征，系统一方面编写了独立爬虫脚本 scripts/step2_crawl_msn.py，另一方面进一步封装了云端可复用的实时抓取模块 model/weather_fetcher.py（随 Docker 一并部署），并发抓取上游和林（梁平区）、中游普顺仁合（垫江县）、下游但渡（长寿区）及入江口 4 个控制点的 MSN 天气逐小时 JSON 接口（支持 api.msn.cn 与 api.msn.com 自动回退，约 1 秒完成 4 站 × 72 h = 288 条抓取）。接口完整解析北京时间（UTC+8）时间戳、降雨量（mm）、降雨概率（%）、气温（℃）、相对湿度（%）、风速（km/h）与天气状况，同步输出 data/msn_forecast_龙溪河.csv、面积加权（0.25 / 0.35 / 0.25 / 0.15）面雨量 data/msn_forecast_basin_72h.csv，并通过单事务原子替换写入 SQLite weather_forecasts 表（避免新旧日期预报混杂）。系统已实现 30 分钟过期自动刷新、后台/前端定时轮询与页面一键手动刷新，确保任何时刻访问看到的均为最新未来 72 小时预报（2026-12-17 17:43 线上实测时段：2026-12-17 18:00 至 2026-12-20 17:00，流域面平均累计雨量 9.37 mm）。",
     )
     add_figure(doc, "04_任务1.2_MSN72小时天气爬虫运行结果.png", "图 4  龙溪河 MSN 72 小时逐小时天气预报爬虫运行成功截图（4 站 × 72 小时 = 288 条）")
 
@@ -348,7 +348,7 @@ def build_report_digital_twin_basin():
         [
             ["2024年7月汛期复盘 (ERA5-Land 72h)", "74.98", "76.00 / 10.5", "655.12", "[489.78, 890.82]", "中常洪水 (500–2000)"],
             ["24h 100mm 典型暴雨预警推演", "100.00", "75.00 / 10.5", "1295.81", "[961.35, 1748.92]", "中常洪水 (500–2000)"],
-            ["MSN 未来 72h 实时预报（冬季枯期）", "7.34–7.80", "70.01 / 10.5", "48.74", "[48.30, 51.42]", "常态低水 (<500)"],
+            ["MSN 未来 72h 实时预报（12-17 实测，每30分钟自动更新）", "9.37", "70.01 / 10.5", "51.51", "[48.83, 57.73]", "常态低水 (<500)"],
         ],
     )
     add_figure(doc, "06_任务2.1_产汇流模型率定与情景入库.jpg", "图 6  和林站实测洪峰率定（误差 1.61%）及三类情景孪生计算写入 SQLite 运行截图")
@@ -379,7 +379,7 @@ def build_report_digital_twin_basin():
     add_h1(doc, "五、演示脚本、成果总结与学术诚信声明（权重 15%）")
     add_para(doc, "答辩或录屏时可按以下 3 分钟节奏流畅展示系统全部亮点：", bold_prefix="3 分钟演示分镜脚本：")
     add_bullet(doc, "0:00–0:45（数据与流域建模）：", "展示 QGIS 中 SAGA 提取的龙溪河边界与 3447.58 km²（+6.14%）核验结果、Temporal Controller 播放河道由浅蓝变深蓝动画，并展示 Navicat 中的 5 张规范化 SQLite 表。")
-    add_bullet(doc, "0:45–1:30（模型与 API）：", "展示 PyCharm 中和林站 1.61% 率定误差与 14 项 pytest 全绿通过，打开云端 /docs 接口文档展示 6 大 REST 端点（含多站气象矩阵与 5×5 参数敏感性曲面）与 400/404 校验。")
+    add_bullet(doc, "0:45–1:30（模型与 API）：", "展示 PyCharm 中和林站 1.61% 率定误差与 15 项 pytest 全绿通过，打开云端 /docs 接口文档展示 7 大 REST 端点（含自动过期刷新的多站气象矩阵、实时刷新接口与 5×5 参数敏感性曲面）与 400/404 校验。")
     add_bullet(doc, "1:30–3:00（新版三工作区数字孪生平台与公网访问）：", "打开秒开公网网址 https://xpc10178-svg.github.io/longxi-river-twin/（备用全栈入口 https://longxi-river-twin.onrender.com/v2/），在「GIS 态势与演进」演示 6 断面飞行巡航、暗夜/浅色/卫星底图切换与「暴雨涨水演示」四重联动 → 切入「暴雨推演与水库调度」现场调整自定义暴雨与狮子滩水库削峰率 → 切入「水情气象与敏感性诊断」展示 4 站水位余量、MSN 气象曲线、5×5 参数热力图与 CSV 简报导出，最后打开 Archify 架构图收尾。")
     add_para(
         doc,
@@ -425,7 +425,7 @@ def build_report_smart_water_system():
             ["river_reaches", "PK: river_id", "河流编码、名称、提取/参考河长与面积、平均高程、比降、CN(0,100]、基流、主干流 WKT", "1 条（龙溪河）"],
             ["stations", "PK: station_id\nFK: river_id", "测站名称、WGS84 经纬度 CHECK、高程、站类 ENUM CHECK、区县、警戒/保证水位", "5 条（4 实测站+出口）"],
             ["flow_observations", "PK: obs_id (AI)\nFK: station_id, river_id", "观测时间、水位、非负流量、水势、超警戒值；UNIQUE(station_id, obs_time)", "24 条（重庆水文）"],
-            ["weather_forecasts", "PK: forecast_id (AI)\nFK: river_id, station_id", "抓取/预报时间、预见期(1..240)、雨量(>=0)、降雨概率(0..100)、气温、湿度、风速", "300 条（MSN 72h）"],
+            ["weather_forecasts", "PK: forecast_id (AI)\nFK: river_id, station_id", "抓取/预报时间、预见期(1..240)、雨量(>=0)、降雨概率(0..100)、气温、湿度、风速（单事务原子替换）", "288 条（MSN 72h 实时）"],
             ["forecast_runs", "PK: run_id (AI)\nFK: river_id", "运行时间、peak_flow、peak_time、ci_lower、ci_upper(>=ci_lower)、CN、滞时K、model_version、过程线 JSON", "7 条（多情景+API）"],
         ],
     )
@@ -458,24 +458,26 @@ def build_report_smart_water_system():
             ["/api/health", "GET", "检测数据库连通性、河流数、运行记录数与服务器时间，驱动前端在线/离线徽标", "200 / 500"],
             ["/api/rivers", "GET", "返回龙溪河形态参数、5 个监测站坐标及最新 forecast_runs 洪峰、置信区间与过程线", "200 / 500"],
             ["/api/rivers/{river_id}/history", "GET", "联表返回历史孪生计算记录与重庆水文实测水情列表（支持 limit 1–200 分页）", "200 / 400 / 404"],
-            ["/api/rivers/{river_id}/weather", "GET", "按监测站聚合返回 4 站 72h MSN 逐小时雨量、降水概率、气温、湿度与风速矩阵", "200 / 400 / 404"],
+            ["/api/rivers/{river_id}/weather", "GET", "按监测站聚合返回 4 站 72h MSN 逐小时气象矩阵与 fetch_time；超过 30 分钟自动触发实时抓取更新", "200 / 400 / 404"],
+            ["/api/rivers/{river_id}/weather/refresh", "POST", "立即并发从 MSN（.cn/.com 回退）实时拉取未来 72h 预报并原子入库，支持 recompute=true 顺带重算洪峰", "200 / 400 / 404 / 502"],
             ["/api/peakflow", "POST", "接收 5 组预设情景或自定义降雨/CN/K，调用 PeakFlowModel 实时计算并写入 SQLite 返回完整过程线", "200 / 400 / 404 / 500"],
             ["/api/sensitivity", "POST", "基于 PeakFlowModel 计算 5×5 SCS-CN × 滞时 K 参数敏感性曲面矩阵用于前端热力图诊断", "200 / 400 / 404"],
         ],
     )
     add_code_block(
         doc,
-        """# 自动化接口测试 tests/test_api.py + 模型单测全量执行：14 passed in 0.50s
+        """# 自动化接口测试 tests/test_api.py + 模型单测全量执行：15 passed in 0.59s
 # 代表性 curl 验证命令：
 curl.exe -s https://longxi-river-twin.onrender.com/api/health
 curl.exe -s https://longxi-river-twin.onrender.com/api/rivers
 curl.exe -s https://longxi-river-twin.onrender.com/api/rivers/F4B00000000L/weather
+curl.exe -X POST https://longxi-river-twin.onrender.com/api/rivers/F4B00000000L/weather/refresh -H "Content-Type: application/json" -d "{}"
 curl.exe -X POST https://longxi-river-twin.onrender.com/api/peakflow -H "Content-Type: application/json" -d "{\\"river_id\\":\\"F4B00000000L\\",\\"scenario_name\\":\\"design_storm_100mm\\"}"
 curl.exe -X POST https://longxi-river-twin.onrender.com/api/sensitivity -H "Content-Type: application/json" -d "{\\"river_id\\":\\"F4B00000000L\\",\\"scenario_name\\":\\"design_storm_100mm\\"}"
 curl.exe -i -X POST https://longxi-river-twin.onrender.com/api/peakflow -H "Content-Type: application/json" -d "{\\"river_id\\":\\"F4B00000000L\\",\\"cn\\":150}"   # -> HTTP 400
 curl.exe -i https://longxi-river-twin.onrender.com/api/rivers/NOT_EXISTS/history   # -> HTTP 404""",
     )
-    add_figure(doc, "08_任务3.2_FastAPI_Swagger接口文档.png", "图 6  FastAPI 自动生成的 Swagger 交互式接口文档与 6 大 REST 端点测试界面")
+    add_figure(doc, "08_任务3.2_FastAPI_Swagger接口文档.png", "图 6  FastAPI 自动生成的 Swagger 交互式接口文档与 7 大 REST 端点测试界面")
 
     add_h1(doc, "五、Web 前端模块化重构集成与离线容错机制（前端集成与交互 · 20%）")
     add_para(
@@ -490,7 +492,7 @@ curl.exe -i https://longxi-river-twin.onrender.com/api/rivers/NOT_EXISTS/history
             ["web/js/map.js", "暗夜/浅色/卫星三底图切换、SAGA 流域/支流/主干流/测站图层管理、6 断面一键飞行巡航及 72h 降雨云层与洪水波动态演进", "消费 window.LONGXI_LAYERS，支持离线直开渲染"],
             ["web/js/app.js · GIS 态势工作区", "5 项 KPI、遥测 HUD、1x/2x/4x 播放器与「暴雨涨水演示」、5 情景触发与 ECharts 双轴过程线（含 ±10% 置信阴影带与扫描游标）", "GET /api/health + /api/rivers + POST /api/peakflow"],
             ["web/js/app.js · 推演与诊断工作区", "自定义暴雨可点击直调柱图、狮子滩水库削峰对比、2–4 情景叠加、4 站水位安全余量、MSN 72h 气象矩阵、5×5 热力图与 CSV/JSON 导出", "GET /api/rivers/{id}/weather + POST /api/sensitivity"],
-            ["离线容错与健康探测", "请求失败自动展示顶部非阻塞提示条与离线徽标，无缝加载 snapshot.js 快照与 model.js 本地计算，绝不白屏且无未捕获异常", "通过 Chrome 在线/离线双模式与 0 报错验证"],
+            ["离线容错与实时同步", "请求失败自动展示顶部非阻塞提示条并降级本地快照与模型；在线时每 30 分钟自动同步 MSN 实时气象，并提供顶栏与诊断卡双处一键刷新按钮", "POST /api/rivers/{id}/weather/refresh；通过 0 报错验证"],
         ],
     )
     add_figure(doc, "10_任务4.3_新版前端_GIS态势与72h演进大屏.png", "图 7  新版前后端联调在线状态下的 GIS 态势与 72h 演进指挥大屏")
