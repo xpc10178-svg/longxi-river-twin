@@ -223,7 +223,7 @@
     all('#presets button').forEach(b => pressed(b, b.value === r.scenario_name));
     const peakHour = rows.findIndex(v => v.time === r.peak_time);
     $('metrics').innerHTML = [
-      ['rain','累计面雨量',fmt(r.total_rain_mm),'mm',title],
+      ['rain','累计面雨量',fmt(r.total_rain_mm),'mm',r.scenario_name === 'msn_72h_realtime' && data.weather?.fetch_time ? `MSN 更新 ${shortTime(data.weather.fetch_time)}` : title],
       ['waves','累计净雨',fmt(r.total_runoff_mm),'mm',`产流系数 ${r.total_rain_mm ? fmt(r.total_runoff_mm / r.total_rain_mm) : '—'}`],
       ['pulse','预测洪峰',fmt(r.peak_flow),'m³/s',M.classify(r.peak_flow)],
       ['target','峰现时刻',`+${peakHour}`,'h',shortTime(r.peak_time)],
@@ -348,7 +348,8 @@
   function drawWeather() {
     const stations = data.weather.stations;
     const times = [...new Set(stations.flatMap(s => s.records.map(r => r.time)))].sort().slice(0,72);
-    $('weatherDate').textContent = times.length ? `${shortTime(times[0])} 至 ${shortTime(times.at(-1))}` : '暂无预报';
+    const updated = data.weather.fetch_time ? ` · 更新 ${shortTime(data.weather.fetch_time)}` : '';
+    $('weatherDate').textContent = times.length ? `${shortTime(times[0])} 至 ${shortTime(times.at(-1))}${updated}` : '暂无预报';
     all('#weatherTabs button').forEach(b => pressed(b, b.value === weatherField));
     const unit = weatherFields[weatherField][1];
     draw('weatherChart', {xAxis: category(times.map(shortTime)), yAxis: valueAxis({name: unit, max: unit === '%' ? 100 : undefined, scale: unit === '°C'}),
@@ -455,7 +456,7 @@
 
   async function request(url, body) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), API_ORIGIN ? 25000 : 6000);
+    const timeout = setTimeout(() => controller.abort(), API_ORIGIN ? 30000 : 15000);
     try {
       const options = {signal: controller.signal, cache: 'no-store'};
       if (body) Object.assign(options, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -466,17 +467,50 @@
       clearTimeout(timeout);
     }
   }
+  function updateWeatherHints() {
+    const ft = data.weather?.fetch_time ? shortTime(data.weather.fetch_time) : '未知';
+    const ttl = data.weather?.ttl_minutes || 30;
+    if ($('syncWeather')) $('syncWeather').title = `立即从 MSN 刷新未来 72h 实时气象（当前更新：${ft}，每 ${ttl} 分钟自动同步）`;
+    if ($('status')) $('status').title = online ? `服务在线 · 气象更新于 ${ft}（点击重新同步）` : '点击重新连接服务';
+  }
+  function syncActiveWithWeather(prevFetch) {
+    if (!currentOptions) return;
+    const sid = currentOptions.scenario_name;
+    const isPreview = $('mode').textContent === '情景预览';
+    if (isPreview && Object.hasOwn(names, sid) && (sid === 'msn_72h_realtime' || prevFetch !== data.weather?.fetch_time)) {
+      const savedWorkspace = workspace;
+      const savedStep = step;
+      const next = preset(sid);
+      currentOptions = next;
+      current = M.forecast(next);
+      setParams(next);
+      const r = current, title = label(r.scenario_name), rows = r.hydrograph;
+      const peakHour = rows.findIndex(v => v.time === r.peak_time);
+      $('metrics').innerHTML = [
+        ['rain','累计面雨量',fmt(r.total_rain_mm),'mm',sid === 'msn_72h_realtime' && data.weather?.fetch_time ? `MSN 更新 ${shortTime(data.weather.fetch_time)}` : title],
+        ['waves','累计净雨',fmt(r.total_runoff_mm),'mm',`产流系数 ${r.total_rain_mm ? fmt(r.total_runoff_mm / r.total_rain_mm) : '—'}`],
+        ['pulse','预测洪峰',fmt(r.peak_flow),'m³/s',M.classify(r.peak_flow)],
+        ['target','峰现时刻',`+${peakHour}`,'h',shortTime(r.peak_time)],
+        ['shield','洪峰扰动区间',`${fmt(r.ci_lower,0)} – ${fmt(r.ci_upper,0)}`,'m³/s','CN × K 双参数 ±10%']
+      ].map(([key,name,v,unit,note]) => `<div class="metric"><div>${icon(key)}${name}</div><strong>${v}<small> ${unit}</small></strong><small>${esc(note)}</small></div>`).join('');
+      $('risks').innerHTML = M.risks(r.peak_flow).map(a => `<div>${a.district}${badge(a.level,a.severity)}<small>${a.advice}</small></div>`).join('');
+      seek(Math.min(savedStep, rows.length - 1), false);
+      workspace = savedWorkspace;
+    }
+  }
   function connection(ok) {
     online = ok;
     $('status').classList.toggle('online', ok);
     $('status').textContent = ok ? '服务在线' : '离线快照';
     $('banner').hidden = ok;
     $('banner').textContent = ok ? '' : '后端不可用，当前使用缓存数据和本地模型，离线计算不入库。点击「离线快照」重新连接。';
+    updateWeatherHints();
   }
   async function connect() {
     if (location.protocol === 'file:') { connection(false); return; }
     if ($('status').disabled || $('compute').disabled) return;
     $('status').disabled = true;
+    const prevFetch = data.weather?.fetch_time;
     const path = `/api/rivers/${riverId}`;
     try {
       const [list, history, weather] = await Promise.all([
@@ -497,7 +531,48 @@
     heatCache = draftRun = null;
     connection(true);
     map?.setObservations(data.history.flow_observations);
+    syncActiveWithWeather(prevFetch);
     renderWorkspace();
+    if (data.weather?.refreshed && data.weather?.fetch_time) {
+      toast(`已自动同步最新 MSN 72h 气象（更新于 ${shortTime(data.weather.fetch_time)}）`);
+    }
+  }
+  let weatherRefreshing = false;
+  async function syncWeather(silent = false) {
+    if (weatherRefreshing) return;
+    if (location.protocol === 'file:') {
+      if (!silent) toast('当前为本地文件离线模式，请通过在线服务刷新实时气象');
+      return;
+    }
+    if (!online) {
+      await connect();
+      if (!online) {
+        if (!silent) toast('后端服务暂不可达，无法刷新实时气象');
+        return;
+      }
+    }
+    weatherRefreshing = true;
+    const btnTop = $('syncWeather'), btnCard = $('refreshWeather');
+    if (btnTop) btnTop.disabled = true;
+    if (btnCard) { btnCard.disabled = true; btnCard.innerHTML = icon('reset') + '刷新中…'; }
+    const prevFetch = data.weather?.fetch_time;
+    try {
+      const weather = await request(`/api/rivers/${riverId}/weather/refresh`, {});
+      if (!weather.stations?.length) throw new Error('气象数据为空');
+      data = {...data, weather};
+      heatRequest++;
+      heatCache = null;
+      updateWeatherHints();
+      syncActiveWithWeather(prevFetch);
+      renderWorkspace();
+      if (!silent) toast(`MSN 72h 气象已实时更新（${shortTime(weather.fetch_time || '')}）`);
+    } catch {
+      if (!silent) toast('MSN 实时气象刷新失败，当前继续展示已有预报');
+    } finally {
+      weatherRefreshing = false;
+      if (btnTop) btnTop.disabled = false;
+      if (btnCard) { btnCard.disabled = false; btnCard.innerHTML = icon('reset') + '刷新实时气象'; }
+    }
   }
   async function compute(p) {
     if ($('compute').disabled) return;
@@ -529,8 +604,12 @@
   }
 
   $('status').onclick = connect;
+  if ($('syncWeather')) $('syncWeather').onclick = () => syncWeather(false);
+  if ($('refreshWeather')) $('refreshWeather').onclick = () => syncWeather(false);
+  updateWeatherHints();
   map?.setObservations(data.history.flow_observations);
   activate(preset(design), '情景预览');
   resize();
   connect();
+  setInterval(() => { if (online && !document.hidden) syncWeather(true); }, 30 * 60 * 1000);
 })();

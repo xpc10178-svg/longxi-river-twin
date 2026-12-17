@@ -3,7 +3,7 @@
   "info": {
     "title": "龙溪河洪峰流量数字孪生系统 API",
     "description": "重庆龙溪河（F4B00000000L）数据—模型—服务接口",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "paths": {
     "/api/health": {
@@ -123,7 +123,7 @@
     },
     "/api/rivers/{river_id}/weather": {
       "get": {
-        "summary": "获取各监测站 72 小时 MSN 气象预报矩阵",
+        "summary": "获取各监测站 72 小时 MSN 气象预报矩阵（支持自动实时更新）",
         "operationId": "get_river_weather_api_rivers__river_id__weather_get",
         "parameters": [
           {
@@ -143,6 +143,83 @@
               "type": "integer",
               "default": 72,
               "title": "Limit Hours"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Refresh"
+            }
+          },
+          {
+            "name": "auto_refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Auto Refresh"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rivers/{river_id}/weather/refresh": {
+      "post": {
+        "summary": "立即从 MSN 实时抓取并更新 72 小时气象预报",
+        "operationId": "refresh_river_weather_api_rivers__river_id__weather_refresh_post",
+        "parameters": [
+          {
+            "name": "river_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "River Id"
+            }
+          },
+          {
+            "name": "limit_hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 72,
+              "title": "Limit Hours"
+            }
+          },
+          {
+            "name": "recompute",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Recompute"
             }
           }
         ],

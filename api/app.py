@@ -6,10 +6,12 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import datetime as dt
 import json
 import os
 import sqlite3
+import threading
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException, Request
@@ -27,9 +29,48 @@ from model.peakflow_model import (
     load_latest_msn_rainfall,
     save_run_to_db,
 )
+from model.weather_fetcher import (
+    CST,
+    RIVER_ID_DEFAULT,
+    fetch_and_save_msn_weather,
+    get_latest_fetch_time,
+    is_weather_stale,
+)
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DB_PATH = os.path.join(BASE_DIR, "db", "longxi_twin.db")
+WEATHER_TTL_MINUTES = max(5, int(os.environ.get("LONGXI_WEATHER_TTL_MIN", "30")))
+
+
+def auto_weather_enabled() -> bool:
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return False
+    return os.environ.get("LONGXI_DISABLE_AUTO_WEATHER", "0") != "1"
+
+
+def _weather_refresh_worker(stop_event: threading.Event) -> None:
+    interval = WEATHER_TTL_MINUTES * 60
+    while not stop_event.is_set():
+        try:
+            db_path = get_db_path()
+            stale, _ = is_weather_stale(db_path, river_id=RIVER_ID_DEFAULT, max_age_minutes=WEATHER_TTL_MINUTES)
+            if stale:
+                fetch_and_save_msn_weather(db_path, river_id=RIVER_ID_DEFAULT, hours=72, timeout=10.0)
+        except Exception:
+            pass
+        if stop_event.wait(interval):
+            break
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop_event = threading.Event()
+    if auto_weather_enabled():
+        threading.Thread(target=_weather_refresh_worker, args=(stop_event,), daemon=True, name="msn-weather-sync").start()
+    try:
+        yield
+    finally:
+        stop_event.set()
 
 
 def get_db_path() -> str:
@@ -92,7 +133,8 @@ class PeakFlowRequest(BaseModel):
 app = FastAPI(
     title="龙溪河洪峰流量数字孪生系统 API",
     description="重庆龙溪河（F4B00000000L）数据—模型—服务接口",
-    version="1.0.0",
+    version="1.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -108,7 +150,7 @@ app.add_middleware(
 async def disable_static_cache(request: Request, call_next):
     response = await call_next(request)
     p = request.url.path.lower()
-    if p in ("/", "/v2", "/v2/") or p.endswith((".html", ".css", ".js")):
+    if p in ("/", "/v2", "/v2/") or p.endswith((".html", ".css", ".js")) or p.startswith("/api/"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -131,12 +173,15 @@ def health_check():
     try:
         rivers = conn.execute("SELECT COUNT(*) FROM river_reaches").fetchone()[0]
         runs = conn.execute("SELECT COUNT(*) FROM forecast_runs").fetchone()[0]
+        weather_updated_at = get_latest_fetch_time(get_db_path(), river_id=RIVER_ID_DEFAULT)
         return {
             "status": "online",
             "db_connected": True,
             "river_count": rivers,
             "forecast_run_count": runs,
-            "server_time": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "weather_updated_at": weather_updated_at,
+            "weather_ttl_minutes": WEATHER_TTL_MINUTES,
+            "server_time": dt.datetime.now(CST).strftime("%Y-%m-%d %H:%M:%S"),
         }
     finally:
         conn.close()
@@ -306,10 +351,12 @@ def trigger_peakflow(req: PeakFlowRequest):
     }
 
 
-@app.get("/api/rivers/{river_id}/weather", summary="获取各监测站 72 小时 MSN 气象预报矩阵")
-def get_river_weather(river_id: str, limit_hours: int = 72):
-    if limit_hours <= 0 or limit_hours > 240:
-        raise HTTPException(status_code=400, detail="limit_hours 必须在 1–240 之间")
+def _build_weather_response(
+    river_id: str,
+    limit_hours: int,
+    refreshed: bool = False,
+    refresh_error: Optional[str] = None,
+) -> Dict[str, Any]:
     conn = get_conn()
     try:
         river = conn.execute("SELECT river_id, river_name FROM river_reaches WHERE river_id = ?", (river_id,)).fetchone()
@@ -319,7 +366,7 @@ def get_river_weather(river_id: str, limit_hours: int = 72):
         rows = conn.execute(
             """
             SELECT w.station_id, s.station_name, s.district, s.elevation_m,
-                   w.forecast_time, w.lead_hour, w.rain_mm, w.precip_prob_pct,
+                   w.fetch_time, w.forecast_time, w.lead_hour, w.rain_mm, w.precip_prob_pct,
                    w.temp_c, w.humidity_pct, w.wind_spd_kmh, w.weather_desc
             FROM weather_forecasts w
             LEFT JOIN stations s ON w.station_id = s.station_id
@@ -329,8 +376,12 @@ def get_river_weather(river_id: str, limit_hours: int = 72):
             (river_id,),
         ).fetchall()
 
+        latest_fetch: Optional[str] = None
         by_station: Dict[str, Dict[str, Any]] = {}
         for r in rows:
+            ft = str(r["fetch_time"]) if r["fetch_time"] else None
+            if ft and (latest_fetch is None or ft > latest_fetch):
+                latest_fetch = ft
             sid = r["station_id"]
             if sid not in by_station:
                 by_station[sid] = {
@@ -375,14 +426,84 @@ def get_river_weather(river_id: str, limit_hours: int = 72):
             st["avg_humidity_pct"] = round(sum(hums) / len(hums), 1) if hums else None
             stations_out.append(st)
 
-        return {
+        stale, _ = is_weather_stale(get_db_path(), river_id=river_id, max_age_minutes=WEATHER_TTL_MINUTES)
+        out: Dict[str, Any] = {
             "river_id": river["river_id"],
             "river_name": river["river_name"],
+            "fetch_time": latest_fetch,
+            "refreshed": refreshed,
+            "is_stale": stale,
+            "ttl_minutes": WEATHER_TTL_MINUTES,
+            "source": "MSN Weather API",
             "station_count": len(stations_out),
             "stations": stations_out,
         }
+        if refresh_error:
+            out["refresh_error"] = refresh_error
+        return out
     finally:
         conn.close()
+
+
+@app.get("/api/rivers/{river_id}/weather", summary="获取各监测站 72 小时 MSN 气象预报矩阵（支持自动实时更新）")
+def get_river_weather(river_id: str, limit_hours: int = 72, refresh: bool = False, auto_refresh: bool = True):
+    if limit_hours <= 0 or limit_hours > 240:
+        raise HTTPException(status_code=400, detail="limit_hours 必须在 1–240 之间")
+
+    db_path = get_db_path()
+    refreshed = False
+    refresh_error: Optional[str] = None
+    should_refresh = refresh
+    if not should_refresh and auto_refresh and auto_weather_enabled():
+        stale, _ = is_weather_stale(db_path, river_id=river_id, max_age_minutes=WEATHER_TTL_MINUTES)
+        should_refresh = stale
+
+    if should_refresh:
+        try:
+            # 确认河流存在后再抓外部接口，避免对不存在河流发起无效外网请求
+            load_basin_config_from_db(db_path, river_id=river_id)
+            res = fetch_and_save_msn_weather(db_path, river_id=river_id, hours=max(72, limit_hours), timeout=10.0)
+            refreshed = bool(res.get("refreshed"))
+        except KeyError:
+            raise HTTPException(status_code=404, detail=f"未找到河流：{river_id}")
+        except Exception as exc:
+            refresh_error = str(exc)
+
+    return _build_weather_response(river_id, limit_hours=limit_hours, refreshed=refreshed, refresh_error=refresh_error)
+
+
+@app.post("/api/rivers/{river_id}/weather/refresh", summary="立即从 MSN 实时抓取并更新 72 小时气象预报")
+def refresh_river_weather(river_id: str, limit_hours: int = 72, recompute: bool = False):
+    if limit_hours <= 0 or limit_hours > 240:
+        raise HTTPException(status_code=400, detail="limit_hours 必须在 1–240 之间")
+    db_path = get_db_path()
+    try:
+        cfg = load_basin_config_from_db(db_path, river_id=river_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"未找到河流：{river_id}")
+
+    try:
+        fetch_and_save_msn_weather(db_path, river_id=river_id, hours=max(72, limit_hours), timeout=12.0, export_csv=True)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"MSN 实时气象刷新失败：{exc}")
+
+    payload = _build_weather_response(river_id, limit_hours=limit_hours, refreshed=True)
+    if recompute:
+        ts_list, rain_series = load_latest_msn_rainfall(db_path, river_id=river_id, limit_hours=72)
+        result = PeakFlowModel(cfg).predict(rainfall_mm=rain_series, timestamps=ts_list, scenario_name="msn_72h_realtime")
+        run_id = save_run_to_db(db_path, result)
+        payload["latest_run"] = {
+            "run_id": run_id,
+            "run_time": result.run_time,
+            "peak_flow": result.peak_flow,
+            "peak_time": result.peak_time,
+            "ci_lower": result.ci_lower,
+            "ci_upper": result.ci_upper,
+            "total_rain_mm": result.total_rain_mm,
+            "scenario_name": result.scenario_name,
+            "hydrograph": result.hydrograph_records(),
+        }
+    return payload
 
 
 @app.post("/api/sensitivity", summary="计算 SCS-CN 与汇流滞时 K 的 5×5 参数敏感性曲面")

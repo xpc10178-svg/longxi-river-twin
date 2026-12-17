@@ -4,17 +4,17 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>重庆龙溪河洪峰流量数字孪生智控平台</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="vendor/leaflet.css?v=20261213v2">
-<link rel="stylesheet" href="css/tokens.css?v=20261213v2"><link rel="stylesheet" href="css/app.css?v=20261213v2">
-<script defer src="vendor/echarts.min.js?v=20261213v2"></script>
-<script defer src="vendor/leaflet.js?v=20261213v2"></script>
-<script defer src="js/longxi_layers.js?v=20261213v2"></script><script defer src="js/snapshot.js?v=20261213v2"></script>
-<script defer src="js/model.js?v=20261213v2"></script><script defer src="js/map.js?v=20261213v2"></script><script defer src="js/app.js?v=20261213v2"></script>
+<link rel="stylesheet" href="vendor/leaflet.css?v=20261217v3">
+<link rel="stylesheet" href="css/tokens.css?v=20261217v3"><link rel="stylesheet" href="css/app.css?v=20261217v3">
+<script defer src="vendor/echarts.min.js?v=20261217v3"></script>
+<script defer src="vendor/leaflet.js?v=20261217v3"></script>
+<script defer src="js/longxi_layers.js?v=20261217v3"></script><script defer src="js/snapshot.js?v=20261217v3"></script>
+<script defer src="js/model.js?v=20261217v3"></script><script defer src="js/map.js?v=20261217v3"></script><script defer src="js/app.js?v=20261217v3"></script>
 </head>
 <body>
 <header><div class="brand"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M3 23 13 7l6 9 6-12 12 18M4 28q7-6 16-1t16-1M8 34q5-4 12-1t12 0"/><path d="M12 20q6-3 12 0t10-1" stroke="var(--sea)"/></svg><h1>龙溪河数字孪生智控平台</h1><small>F4B00000000L</small></div>
 <nav aria-label="工作区"><button data-icon="map" aria-pressed="true">GIS 态势与演进</button><button data-icon="rain">暴雨推演与水库调度</button><button data-icon="pulse">水情气象与敏感性诊断</button></nav>
-<div class="actions"><button id="status" title="重新连接服务">连接中</button><button id="theme" aria-label="切换主题" data-icon="sun"></button><a href="architecture.html" target="_blank" rel="noopener" title="Archify 架构图" aria-label="Archify 架构图" data-icon="arch"><span>Archify 架构图</span></a><a id="docs" href="/docs" target="_blank" rel="noopener" title="API 文档" aria-label="API 文档" data-icon="code"><span>API 文档</span></a><button class="export" title="导出简报" aria-label="导出简报" data-icon="download"><span>导出简报</span></button></div></header>
+<div class="actions"><button id="status" title="重新连接服务">连接中</button><button id="syncWeather" title="立即从 MSN 刷新未来 72h 实时气象" aria-label="刷新实时气象" data-icon="reset"></button><button id="theme" aria-label="切换主题" data-icon="sun"></button><a href="architecture.html" target="_blank" rel="noopener" title="Archify 架构图" aria-label="Archify 架构图" data-icon="arch"><span>Archify 架构图</span></a><a id="docs" href="/docs" target="_blank" rel="noopener" title="API 文档" aria-label="API 文档" data-icon="code"><span>API 文档</span></a><button class="export" title="导出简报" aria-label="导出简报" data-icon="download"><span>导出简报</span></button></div></header>
 <div id="banner" role="status" hidden></div><div id="toast" role="status" hidden></div>
 <main id="gis">
 <section id="metrics" aria-label="当前情景指标"></section>
@@ -38,7 +38,7 @@
 <section class="full"><h2 data-icon="pulse">多情景过程对比 <small>选择 2–4 项 · 按起算小时对齐</small></h2><div id="choices"></div><div id="compareChart" class="chart"></div><div class="table" id="compare"></div></section></main>
 <main class="work" id="diagnosis" hidden>
 <section><h2 data-icon="target">实测水位与安全余量 <small>选择站点定位到地图</small></h2><div id="stations"></div><div class="chart" id="levelChart"></div><small>以各站实测水位为零点，显示距警戒、保证水位的高差。负值表示已超限。</small></section>
-<section><h2 data-icon="rain">MSN 多站气象预报 <small id="weatherDate"></small></h2><div id="weatherTabs" class="row"></div><div class="chart" id="weatherChart"></div><div class="table" id="summary"></div></section>
+<section><h2 data-icon="rain">MSN 多站气象预报 <small id="weatherDate"></small></h2><div class="row" style="flex-wrap:wrap"><div id="weatherTabs" class="row"></div><button id="refreshWeather" type="button" data-icon="reset" style="margin-left:auto">刷新实时气象</button></div><div class="chart" id="weatherChart"></div><div class="table" id="summary"></div></section>
 <section><h2 data-icon="tune">洪峰参数敏感性<select aria-label="敏感性情景" id="sensitivity"></select></h2><div id="heatChart" class="chart"></div><small id="baseline"></small></section>
 <section><h2 data-icon="arch">模型率定与流域档案</h2><p>和林站 · 2026-12-09</p><div class="numbers"><div>实测 m³/s<b>13.70</b></div><div>模拟 m³/s<b>13.48</b></div><div>相对误差<b>1.61%</b></div><div>加权比降<b>2.009‰</b></div></div><div class="table"><table><thead><tr><th>流域指标</th><th>SAGA</th><th>附件 2</th><th>偏差</th></tr></thead><tbody><tr><td>面积 km²</td><td>3447.58</td><td>3248</td><td>+6.14%</td></tr><tr><td>河长 km</td><td>215.56</td><td>238</td><td>−9.43%</td></tr></tbody></table></div><p>SCS-CN 产流 · 三级纳什水库汇流</p><small>加权 CN 70.01　初损系数 0.05　基准滞时 10.5 h</small></section>
 <section class="full"><h2 data-icon="layers">数据台账 <small id="count"></small></h2><div class="row"><button id="runs">历史洪峰计算记录</button><button id="obs">重庆水文实测记录</button><select id="filter" aria-label="台账筛选"></select><button id="csv" data-icon="download">导出 CSV 台账</button><button class="export" data-icon="download">导出 JSON 简报</button></div><div class="table" id="ledger"></div></section></main>
